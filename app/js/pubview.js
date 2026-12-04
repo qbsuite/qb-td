@@ -1936,36 +1936,41 @@ function autoLoad() {
   if (loading) { loadAgain = true; return; }
   loading = load().finally(() => { loading = null; if (loadAgain) { loadAgain = false; autoLoad(); } });
 }
-// A deploy's notice can arrive a moment before its file reaches the edge
-// (measured on production 12/4/2026: a read on the notice got the previous
-// file 3 times in 4, the new one 0.5-1 s later), and the page would then
-// sit a deploy behind until the next one. So it reads after a short random
-// wait, which also spreads the viewers' reads, and reads again while the
-// file is still the one it held (heldAt: a deploy's file is always newer).
+// A deploy's notice can arrive before its file reaches the edge (measured
+// on production 12/4/2026: a read on the notice got the previous file 3
+// times in 4, the new one 0.5-1 s later; in a three-tournament rehearsal,
+// once still the old one 16 s on), and the page would then sit a deploy
+// behind until the next one. So it reads after a short random wait, which
+// also spreads the viewers' reads, and again until it holds the file the
+// notice names (at: that file's stamp), for up to two minutes. "Newer than
+// held" alone isn't enough: other tournaments' deploys restamp this file
+// without a notice, so the edge's old copy can still be newer than the
+// page's. The file is static: a read costs the Worker nothing.
 const PUB_WAIT_MS = [1000, 3000];
-const PUB_RETRY_MS = [2000, 4000, 8000];
+const PUB_RETRY_MS = [2000, 4000, 8000, 15000, 30000, 60000];
 let pubTimer = null;
-function pubLoad() {
+function pubLoad(at) {
   clearTimeout(pubTimer);
   const was = heldAt;
+  const got = () => (Number.isFinite(at) ? heldAt >= at : heldAt > was);
   let tries = 0;
   const go = async () => {
     pubTimer = null;
     if (!freeReads()) return;
     autoLoad();
     await loading;
-    if (heldAt <= was && tries < PUB_RETRY_MS.length && !pubTimer) pubTimer = setTimeout(go, PUB_RETRY_MS[tries++]);
+    if (!got() && tries < PUB_RETRY_MS.length && !pubTimer) pubTimer = setTimeout(go, PUB_RETRY_MS[tries++]);
   };
   pubTimer = setTimeout(go, PUB_WAIT_MS[0] + Math.random() * (PUB_WAIT_MS[1] - PUB_WAIT_MS[0]));
 }
-function onLive(why, scores) {
+function onLive(why, scores, msg) {
   if (why === 'scores') {
     liveScores = scores;
     if (tab === 'schedule') renderSchedOut();
     if (liveOpen) drawLive();
     return;
   }
-  if (why === 'pub') pubLoad();
+  if (why === 'pub') pubLoad(msg && msg.at);
   if (why === 'back') autoLoad();
   if (why === 'fallback' && !livePoll) {
     livePoll = setInterval(() => { if (document.visibilityState === 'visible') autoLoad(); }, LIVE_POLL_MS);

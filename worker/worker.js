@@ -1937,9 +1937,12 @@ async function livePublish(env, tickIds = [], dirChanged = false) {
       await env.DATA.put(DIR_LIVE_KEY, dir.hash).catch((e) => console.log('directory.live:', e.message));
     }
     // the live rooms of the tournaments this deploy changed: their pages
-    // read the new file now (a rider is only a restamp, nothing to read)
+    // read the new file now (a rider is only a restamp, nothing to read).
+    // at: the file's own stamp, so a page knows it has read this file and
+    // not an older one the edge still serves (a rider's restamp is newer
+    // than what the page held, yet older than this)
     await Promise.all([...built.values()].filter((b) => !b.remove && !isRider(b))
-      .map((b) => liveTell(env, null, b.slug, b.settings, { k: 'pub' })));
+      .map((b) => liveTell(env, null, b.slug, b.settings, { k: 'pub', at: b.at })));
     return { deployed: true, files: deployed.length, built: built.size };
   } catch (e) {
     console.log('live publish failed:', e.message);
@@ -5276,7 +5279,8 @@ async function liveToken(env, { slug, settings, closes }, role, room = null) {
   // the tournament only by name
   return region === 'enam' ? { token, slug } : { token, slug, g: region };
 }
-// Tell the room something moved: {k:'pub'} a deploy carrying it went out,
+// Tell the room something moved: {k:'pub', at} a deploy carrying it went out
+// (at: that file's stamp),
 // {k:'rev', room?, round?, upload?} something the hub shows. Never fails
 // the request that caused it; with a ctx it outlives the response.
 function liveTell(env, ctx, slug, settings, msg) {

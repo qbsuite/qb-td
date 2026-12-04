@@ -833,6 +833,10 @@ const addNoPubstate = (w, fields = {}) => w.add({ ...fields, noPubstate: true })
   const f = w.live('tour-1');
   const who = f && f.rt ? await checkLiveToken('live-secret', f.rt.token, { slug: 'tour-1' }) : null;
   ok('live rooms: the file carries a viewer token for its tournament', who && who.role === 'viewer' && f.rt.slug === 'tour-1', f && f.rt);
+  // the notice names the file it announces, so a page can tell it from an
+  // older copy (or a rider's restamp) the edge still serves
+  ok('live rooms: each notice carries its file\'s own at',
+    notes.every((n) => { const lf = w.live(n.id.replace(/^live:/, '')); return lf && Number.isFinite(n.body.at) && n.body.at === lf.at; }), notes.map((n) => n.body));
   // six minutes on, b changes: only b's room is told
   notes.length = 0;
   const t0 = clock;

@@ -378,11 +378,12 @@ export class BuzzRoom {
 //   any -> Cloudflare : 'hb' -> 'hb' (auto-response: never wakes the room)
 //   room -> v, t   : {t:'hello', scores}   on joining: [{room, round, a, b, sa, sb, tu, of}]
 //                    {t:'score', room, ...}   {t:'end', room, round}
-//                    {t:'pub'}   a qb-td-live deploy carrying this tournament went out
+//                    {t:'pub', at?}   a qb-td-live deploy carrying this tournament went out
+//                                (at: its file's stamp, the file's own `at`)
 //   room -> t      : {t:'rev', room?, round?}   something the hub shows moved
 //   room -> all    : {t:'over'}   the tournament's links closed
 //   qb-td Worker -> room (its LIVEROOM binding, never the public URL):
-//                    POST {k:'pub'} | {k:'rev', room?, round?}
+//                    POST {k:'pub', at?} | {k:'rev', room?, round?}
 //
 // Scores are only ever teams and points: no question text, players or
 // categories, ever. The latest score of each room lives on its scorer's
@@ -497,7 +498,7 @@ export class LiveRoom {
     // above never sends a body or this path)
     if (new URL(request.url).pathname === '/notify') {
       const b = await request.json().catch(() => ({}));
-      if (b.k === 'pub') this.fan({ t: 'pub' });
+      if (b.k === 'pub') this.fan({ t: 'pub', ...(Number.isSafeInteger(b.at) && b.at > 0 ? { at: b.at } : {}) });
       else if (b.k === 'rev') {
         const room = int(b.room, 0, 1e9); const round = int(b.round, 0, 999);
         // an upload ends that room's live score: the result is in the stats now

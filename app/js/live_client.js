@@ -95,9 +95,10 @@ function applyScore(scores, m) {
 
 /** Watch a tournament's live room. rt: the {token, g} the Worker handed
     out (public state, or the hub's detail). role: 'viewer' | 'td', only to
-    keep the two apart in one browser. on(why, scores): why is 'scores',
+    keep the two apart in one browser. on(why, scores, msg): why is 'scores',
     'pub', 'rev', 'live', 'down', 'fallback', 'back' or 'over'; scores is
-    the Map above. Returns stop(). */
+    the Map above; for 'pub' and 'rev', msg is the frame ('pub' may carry
+    at, the announced file's stamp). Returns stop(). */
 export function watchLive({ slug, rt, role, on }) {
   if (!rt || !rt.token || typeof WebSocket === 'undefined') return () => {};
   const scores = new Map();
@@ -106,10 +107,10 @@ export function watchLive({ slug, rt, role, on }) {
   let leading = false, sock = null, stopped = false, wasDown = false;
   let seen = 0; // when another tab last said it was visible
   const anyVisible = () => document.visibilityState === 'visible' || Date.now() - seen < VISIBLE_FOR_MS;
-  const tell = (why) => { if (!stopped) on(why, scores); };
+  const tell = (why, m) => { if (!stopped) on(why, scores, m); };
   const handle = (m) => {
     if (applyScore(scores, m)) tell('scores');
-    else if (m.t === 'pub' || m.t === 'rev') tell(m.t);
+    else if (m.t === 'pub' || m.t === 'rev') tell(m.t, m);
   };
   // what a follower hears: the leader's frames, its status, and on asking, the scores
   if (chan) chan.onmessage = (e) => {
