@@ -7,6 +7,9 @@ Release Notes for 12/4/2026
 [ PUBLIC PAGE ]
 - A page left open shows new results and schedule changes without a reload.
 
+[ TUTORIALS ]
+- New tournament director video.
+
 Release Notes for 11/25/2026
 
 [ ARCHIVE ]
