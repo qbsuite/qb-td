@@ -461,16 +461,20 @@ function ensureHubLive(t) {
   } });
 }
 // A planned game's line on the Live view: its two teams, or, while its
-// room reads it, the running score and how far in it is.
+// room reads it, the running score and how far in it is. Auto-advance
+// opens the next round once every room has started this one, so the Live
+// view is usually a round ahead of the games being read: a room still
+// reading an earlier round shows that game's score here, with its round.
 function plannedHtml(bid, round, [ta, tb]) {
   const s = hubLive.get(bid);
   const at = `data-lp="${bid}" data-lpr="${round}" data-lpa="${esc(ta)}" data-lpb="${esc(tb)}"`;
-  if (!s || s.round !== round) return `<span ${at}>${esc(ta)} <span class="muted">v</span> ${esc(tb)}</span>`;
+  if (!s || !(s.round <= round)) return `<span ${at}>${esc(ta)} <span class="muted">v</span> ${esc(tb)}</span>`;
   // the planned teams, either way round; a room reading another matchup
   // (or a placeholder still in the schedule) shows the teams it reads
   const [na, pa, nb, pb] = s.a === ta && s.b === tb ? [ta, s.sa, tb, s.sb]
     : s.a === tb && s.b === ta ? [ta, s.sb, tb, s.sa] : [s.a, s.sa, s.b, s.sb];
-  const prog = s.tu ? ` <span class="muted small">${s.tu}${s.of ? '/' + s.of : ''}</span>` : '';
+  const prog = s.tu || s.round !== round
+    ? ` <span class="muted small">${s.round !== round ? (isTbRound(s.round) ? 'Tiebreaker ' + (s.round - TB_BASE) : 'Round ' + s.round) + (s.tu ? ' · ' : '') : ''}${s.tu ? s.tu + (s.of ? '/' + s.of : '') : ''}</span>` : '';
   return `<span ${at} class="lplay">${esc(na)} <b>${pa}</b> <span class="muted">v</span> <b>${pb}</b> ${esc(nb)}${prog}</span>`;
 }
 // a score arrived: redraw only the planned lines, never the page under the TD

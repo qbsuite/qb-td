@@ -59,7 +59,10 @@ process.on('SIGTERM', () => { stop(); process.exit(0); });
 process.on('exit', stop);
 
 const devArgs = ['wrangler', 'dev', '--local', '--port', String(W), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', statePath,
-  '--var', `ALLOWED_ORIGIN:http://localhost:${P}`, '--show-interactive-dev-session=false'];
+  '--var', `ALLOWED_ORIGIN:http://localhost:${P}`, '--show-interactive-dev-session=false',
+  // live rooms off: a page would otherwise join any buzzer dev Worker left
+  // running on this machine (port 8789) and run on its live timings
+  '--var', 'LIVE_ROOMS:0'];
 if (flag('meter')) devArgs.push('--var', 'METER:1');
 devArgs.push('--inspector-port', String(I));
 const logFile = path.join(statePath, 'wrangler_dev.log');

@@ -179,7 +179,7 @@ async function startStack() {
     { cwd: wdir, env: wenv, stdio: 'ignore' });
   const log = openSync(path.join(tmp, 'wrangler_dev.log'), 'a');
   kids.push(spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT.worker), '--ip', '127.0.0.1', '--test-scheduled',
-    '--persist-to', PERSIST, '--var', `ALLOWED_ORIGIN:http://localhost:${PORT.pages}`, '--show-interactive-dev-session=false',
+    '--persist-to', PERSIST, '--var', `ALLOWED_ORIGIN:http://localhost:${PORT.pages}`, '--var', 'LIVE_ROOMS:0', '--show-interactive-dev-session=false',
     '--inspector-port', String(PORT.inspector)], { cwd: wdir, env: wenv, stdio: ['ignore', log, log], detached: true }));
   pagesServer = await servePages(path.join(ROOT, 'app'), PORT.pages);
   BASE = `http://127.0.0.1:${PORT.worker}`;

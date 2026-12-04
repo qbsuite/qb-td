@@ -195,7 +195,7 @@ async function startStack() {
     { cwd: path.join(ROOT, 'worker'), env: wenv, stdio: 'ignore' });
   const log = (await import('node:fs')).openSync(path.join(tmp, 'wrangler_dev.log'), 'a');
   kids.push(spawn(process.execPath, wranglerArgs(['dev', '--local', '--port', String(PORT0), '--ip', '127.0.0.1', '--test-scheduled',
-    '--var', `ALLOWED_ORIGIN:${PAGES}`, '--show-interactive-dev-session=false', '--inspector-port', String(INSPECT_PORT)]),
+    '--var', `ALLOWED_ORIGIN:${PAGES}`, '--var', 'LIVE_ROOMS:0', '--show-interactive-dev-session=false', '--inspector-port', String(INSPECT_PORT)]),
   { cwd: path.join(ROOT, 'worker'), env: wenv, stdio: ['ignore', log, log], detached: true }));
   pageServer = await servePages(path.join(ROOT, 'app'), PORT0 + 1);
   await until(async () => (await fetch(BASE + '/')).ok, 'the dev Worker (see ' + path.join(tmp, 'wrangler_dev.log') + ')', 120000, 300);

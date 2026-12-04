@@ -1,3 +1,12 @@
+Release Notes for 12/4/2026
+
+[ LIVE HUB ]
+- Running scores show while rooms are still reading the previous round, labeled with that round.
+- The hub no longer saves the schedule again when a refill moves no team.
+
+[ PUBLIC PAGE ]
+- A page left open shows new results and schedule changes without a reload.
+
 Release Notes for 11/25/2026
 
 [ ARCHIVE ]

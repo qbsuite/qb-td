@@ -550,8 +550,10 @@ export function autoFillSaved(saved, files, matches, roster = null, force = [], 
     const same = (x, y) => (x.pool || x.bracket) === (y.pool || y.bracket) && x.record === y.record
       && JSON.stringify(x.teams.map((t) => t.name)) === JSON.stringify(y.teams.map((t) => t.name)) && x.decidedBy === y.decidedBy;
     next = { ...next, filled: (next.filled || []).map((x) => { const was = before.find((y) => same(x, y)); return was && was.confirmed ? { ...x, confirmed: true, at: was.at } : was ? { ...x, at: was.at } : x; }) };
-    // the same slots and notes as saved: nothing to save
-    const norm = (x) => JSON.stringify({ ...x, filled: x.filled && x.filled.length ? x.filled : undefined });
+    // the same slots and notes as saved: nothing to save. The notes in any
+    // order: a refill takes its pool's notes out and adds them back at the
+    // end, which alone would save the schedule again (and redeploy it)
+    const norm = (x) => JSON.stringify({ ...x, filled: x.filled && x.filled.length ? x.filled.map((y) => JSON.stringify(y)).sort() : undefined });
     if (norm(next) === norm(saved)) next = saved;
   }
   return { schedule: next, playoffs, finals };

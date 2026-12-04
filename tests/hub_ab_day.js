@@ -102,7 +102,7 @@ if (!PROD) {
   execFileSync('npx', ['wrangler', 'd1', 'execute', 'qb-td', '--local', '--file', 'schema.sql', '--persist-to', state], { cwd: wdir, env: wenv, stdio: 'ignore' });
   const wlog = openSync(path.join(tmp, 'wrangler_dev.log'), 'a');
   kids.push(spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT.worker), '--ip', '127.0.0.1', '--test-scheduled',
-    '--persist-to', state, '--var', `ALLOWED_ORIGIN:${PAGES}`, '--show-interactive-dev-session=false',
+    '--persist-to', state, '--var', `ALLOWED_ORIGIN:${PAGES}`, '--var', 'LIVE_ROOMS:0', '--show-interactive-dev-session=false',
     '--inspector-port', String(PORT.inspector)], { cwd: wdir, env: wenv, stdio: ['ignore', wlog, wlog], detached: true }));
 }
 pages = await staticServer(pagesRoot, PORT.pages);

@@ -179,7 +179,7 @@ async function startStack() {
     { cwd: WORKER_DIR, env: WENV, stdio: 'ignore' });
   const log = openSync(path.join(STATE, 'wrangler_dev.log'), 'a');
   kids.push(spawn(WRANGLER, ['dev', '--local', '--port', String(W_PORT), '--ip', '127.0.0.1', '--test-scheduled',
-    '--persist-to', STATE, '--var', `ALLOWED_ORIGIN:http://localhost:${P_PORT}`, '--show-interactive-dev-session=false',
+    '--persist-to', STATE, '--var', `ALLOWED_ORIGIN:http://localhost:${P_PORT}`, '--var', 'LIVE_ROOMS:0', '--show-interactive-dev-session=false',
     '--inspector-port', String(I_PORT)], { cwd: WORKER_DIR, env: WENV, stdio: ['ignore', log, log], detached: true }));
   staticSrv = await serveApp(P_PORT);
   BASE = `http://127.0.0.1:${W_PORT}`;

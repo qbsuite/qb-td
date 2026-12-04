@@ -9,7 +9,7 @@
   ],
   "scheduleGets": 5,
   "schedulePosts": 2,
-  "rosterGets": 6
+  "rosterGets": 2
  },
  "hub2": {
   "gameFileReads": 0,
@@ -20,6 +20,6 @@
   ],
   "scheduleGets": 4,
   "schedulePosts": 2,
-  "rosterGets": 5
+  "rosterGets": 2
  }
 }

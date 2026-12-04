@@ -274,7 +274,10 @@ ok('the Live Hub says pool B\'s level teams kept their pool order',
 const dayGames = [...games, strayB];
 const manual = structuredClone(sched);
 fillPlaceholders(manual, fillReport(sched, standings(dayGames.map(asMatch))).ranks);
-const strip = (s) => JSON.stringify({ ...s, filled: undefined, updated: undefined });
+// the teams in each slot; not the hub's own marks: `forced` on a slot
+// filled with Fill anyway (so a refill leaves it), and the deciders setting
+const strip = (s) => JSON.stringify({ ...s, filled: undefined, updated: undefined, deciders: undefined },
+  (k, v) => (k === 'forced' ? undefined : v));
 ok('the filled schedule is what Fill playoff slots would make', strip(final) === strip(manual));
 const tiesWant = fillReport(sched, standings(dayGames.map(asMatch))).ties;
 ok('each tie points per 20 settled is kept on the schedule for the note, once',

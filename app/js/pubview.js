@@ -1936,6 +1936,28 @@ function autoLoad() {
   if (loading) { loadAgain = true; return; }
   loading = load().finally(() => { loading = null; if (loadAgain) { loadAgain = false; autoLoad(); } });
 }
+// A deploy's notice can arrive a moment before its file reaches the edge
+// (measured on production 12/4/2026: a read on the notice got the previous
+// file 3 times in 4, the new one 0.5-1 s later), and the page would then
+// sit a deploy behind until the next one. So it reads after a short random
+// wait, which also spreads the viewers' reads, and reads again while the
+// file is still the one it held (heldAt: a deploy's file is always newer).
+const PUB_WAIT_MS = [1000, 3000];
+const PUB_RETRY_MS = [2000, 4000, 8000];
+let pubTimer = null;
+function pubLoad() {
+  clearTimeout(pubTimer);
+  const was = heldAt;
+  let tries = 0;
+  const go = async () => {
+    pubTimer = null;
+    if (!freeReads()) return;
+    autoLoad();
+    await loading;
+    if (heldAt <= was && tries < PUB_RETRY_MS.length && !pubTimer) pubTimer = setTimeout(go, PUB_RETRY_MS[tries++]);
+  };
+  pubTimer = setTimeout(go, PUB_WAIT_MS[0] + Math.random() * (PUB_WAIT_MS[1] - PUB_WAIT_MS[0]));
+}
 function onLive(why, scores) {
   if (why === 'scores') {
     liveScores = scores;
@@ -1943,7 +1965,8 @@ function onLive(why, scores) {
     if (liveOpen) drawLive();
     return;
   }
-  if (why === 'pub' || why === 'back') autoLoad();
+  if (why === 'pub') pubLoad();
+  if (why === 'back') autoLoad();
   if (why === 'fallback' && !livePoll) {
     livePoll = setInterval(() => { if (document.visibilityState === 'visible') autoLoad(); }, LIVE_POLL_MS);
   }

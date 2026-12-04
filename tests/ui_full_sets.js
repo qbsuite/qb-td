@@ -188,7 +188,7 @@ if (external) {
     { cwd: path.join(ROOT, 'worker'), env: WENV, stdio: 'ignore' });
   const log = openSync(path.join(tmp, 'wrangler_dev.log'), 'a');
   kids.push(spawn(process.execPath, [WRANGLER, 'dev', '--local', '--port', String(W_PORT), '--ip', '127.0.0.1', '--test-scheduled',
-    '--persist-to', STATE, '--var', `ALLOWED_ORIGIN:http://localhost:${P_PORT}`, '--show-interactive-dev-session=false',
+    '--persist-to', STATE, '--var', `ALLOWED_ORIGIN:http://localhost:${P_PORT}`, '--var', 'LIVE_ROOMS:0', '--show-interactive-dev-session=false',
     '--inspector-port', String(I_PORT)], { cwd: path.join(ROOT, 'worker'), env: WENV, stdio: ['ignore', log, log], detached: true }));
   servers.push(await staticServer(path.join(ROOT, 'app'), P_PORT));
   BASE = `http://127.0.0.1:${W_PORT}`;
