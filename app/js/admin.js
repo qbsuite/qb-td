@@ -25,7 +25,7 @@ import '../engine/plan.js';
 import '../engine/hdwhite.js';
 import { parseMatch, parseRoster, buildRosterQbj, rosterTracking, teamMarks,
   carryFormerNames, forfeitQbj, statedRound } from '../engine/qbj.js';
-import { standings, dedupeMatches, tiebreakOf, tieOrderOf, DEFAULT_TIE_ORDER } from '../engine/stats.js';
+import { standings, dedupeMatches, tieOrderOf, DEFAULT_TIE_ORDER } from '../engine/stats.js';
 import { makeTieBox } from './tiebox.js';
 // hubgames.js builds the downloads with these four. They are
 // imported here too, where this file used them before, so a cold load
@@ -3737,7 +3737,6 @@ let autoBusy = false;
 let autoWait = { held: [], odd: [], finals: [] }; // what waits for the TD, for the Live Hub
 // Deciders (deciders.js): what the module borrows from the hub
 let decAgg = null; // the prelim standings the last fill ranked on, for a tie's numbers
-const DEC_STAT = { pp20: 'points per 20', ppg: 'PPG', ppb: 'PPB' };
 const deciders = makeDeciders({
   sched: () => sched,
   setSched: (s, etag) => { sched = s; if (etag) schedEtag = etag; },
@@ -3746,7 +3745,6 @@ const deciders = makeDeciders({
   heldFinals: () => autoWait.finals,
   agg: () => decAgg,
   tbRounds: () => (lastDetail && lastDetail.tbRounds) || [],
-  statLabel: () => { let st = {}; try { st = JSON.parse(lastDetail.tournament.settings) || {}; } catch (e) { /* default */ } return DEC_STAT[tiebreakOf(st).stat] || 'PPG'; },
   render: () => render(),
   say: (text, bad) => say(text, bad),
   goPackets: () => { curView = 'setup'; setupTab = 'packets'; render(); },

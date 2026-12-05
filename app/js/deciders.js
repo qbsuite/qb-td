@@ -122,8 +122,9 @@ const places = (x, o) => {
  * The hub's side. `h` is what admin.js lends: sched() / setSched(s, etag),
  * save(s) -> {etag} (the schedule route), held() (auto-fill's waiting
  * ties), agg() (the prelim standings, or null), tbRounds() (the uploaded
- * tiebreaker packets, as rounds), statLabel() (the tie-break figure's
- * name), render(), say(), goPackets().
+ * tiebreaker packets, as rounds), render(), say(), goPackets().
+ * A game settled by stats (Use stats) goes to the team the tie order's
+ * steps after the game rank higher: PPG, head-to-head, PPB.
  */
 export function makeDeciders(h) {
   const S = () => h.sched();
@@ -476,8 +477,8 @@ export function makeDeciders(h) {
       const out = (i) => (c[i] >= 0 && !st.wins[i] && base + c[i] + 1 > d.released ? ' <span class="muted">· not released</span>' : '');
       const games = g.map((y, i) => {
         const pp = st.pp[i], a = who(x, st, y.a, g), b = who(x, st, y.b, g), w = who(x, st, { w: i }, g);
-        const res = pp ? ` <span class="muted">· ${w ? esc(w) + ' ' : ''}by ${esc(h.statLabel())}</span>` : st.wins[i] ? ` <span class="muted">· ${esc(w)} won${st.scores && st.scores[i] ? ' ' + esc(st.scores[i]) : ''}</span>` : '';
-        const box = `<label class="tbpp"><input type="checkbox" data-decpp="${P}:${i}"${pp ? ' checked' : ''}> Use ${esc(h.statLabel())}</label>`;
+        const res = pp ? ` <span class="muted">· ${w ? esc(w) + ' ' : ''}by stats</span>` : st.wins[i] ? ` <span class="muted">· ${esc(w)} won${st.scores && st.scores[i] ? ' ' + esc(st.scores[i]) : ''}</span>` : '';
+        const box = `<label class="tbpp"><input type="checkbox" data-decpp="${P}:${i}"${pp ? ' checked' : ''}> Use stats</label>`;
         const won = '';
         if (st.editing) return `<li class="tbedit">${tag(i)}${menu(i, 'a')} vs ${menu(i, 'b')}${box}<button class="linkbtn muted" data-decdel="${P}:${i}">Remove</button></li>`;
         // its file from the hub, as the room would send it (only a room's upload decides it)

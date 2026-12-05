@@ -1,3 +1,8 @@
+Release Notes for 12/5/2026
+
+[ LIVE HUB ]
+- Deciders: a tiebreaker game's checkbox now reads Use stats, since it follows the tie order rather than one stat.
+
 Release Notes for 12/4/2026
 
 [ LIVE HUB ]
