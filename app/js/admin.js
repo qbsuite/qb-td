@@ -567,7 +567,7 @@ function setupSteps(t, buckets, rounds, settings) {
         : 'Not saved'],
     ['stats', 'Player page', !!settings.statsSeen,
       (t.published ? 'Page on' : 'Page off')
-        + (settings.scoresheets && (settings.buzz || {}).hash ? ' · Scoresheets on' : '')
+        + (settings.scoresheets && (settings.buzz || {}).hash ? ' · Detailed scoresheets on' : '')
         + ((settings.buzz || {}).mode === 'password' ? ' · Buzzpoints on' : '')],
   ];
 }
@@ -747,9 +747,9 @@ function renderStatsSec(a, t, settings) {
   const canShow = () => hasKey() || open();
   const buzzOn = () => Boolean(settings.buzz && settings.buzz.mode === 'password');
   const sheetsOn = () => settings.scoresheets === true && canShow();
-  const OPEN_WARNING = 'Anyone with the player link will see buzzpoints and scoresheets, and buzzpoints show the '
+  const OPEN_WARNING = 'Anyone with the player link will see buzzpoints and detailed scoresheets, and buzzpoints show the '
     + 'questions of finished rounds. Please only choose this once the question set is clear.';
-  const WHAT = { scoresheets: 'scoresheets', buzz: 'buzzpoints' };
+  const WHAT = { scoresheets: 'detailed scoresheets', buzz: 'buzzpoints' };
 
   const pwRow = () => {
     if (open()) {
@@ -761,7 +761,7 @@ function renderStatsSec(a, t, settings) {
     if (hasKey() && !statsUi.changing) {
       return `<div class="row"><span class="pill on">Password set</span>
           <button id="pwchange">Change password</button>${noPw}</div>
-        <p class="muted" style="margin:6px 0 0">Viewers enter this password to see scoresheets and buzzpoints.</p>`;
+        <p class="muted" style="margin:6px 0 0">Viewers enter this password to see detailed scoresheets and buzzpoints.</p>`;
     }
     if (statsUi.changing) {
       return `<div class="row"><label class="row">New password
@@ -775,7 +775,7 @@ function renderStatsSec(a, t, settings) {
           <button id="pwset" class="primary">Set password</button><button id="pwcancel">Cancel</button></div>
         <p style="margin:6px 0 0">Please set a password to turn on ${WHAT[statsUi.want]}. Viewers will enter it to see them.</p>`;
     }
-    return `<p class="muted" style="margin:0">Scoresheets and buzzpoints need a password. Turning one on will ask for it.</p>
+    return `<p class="muted" style="margin:0">Detailed scoresheets and buzzpoints need a password. Turning one on will ask for it.</p>
       <div class="row" style="margin-top:6px">${noPw}</div>`;
   };
 
@@ -801,22 +801,22 @@ function renderStatsSec(a, t, settings) {
       </label>
     </div>
     <p class="muted" style="margin:6px 0 0">Shows the Categories tab when the packets have categories.</p>
-    <h2>${open() ? 'Scoresheets and buzzpoints' : 'Password-protected stats'}</h2>
+    <h2>${open() ? 'Detailed scoresheets and buzzpoints' : 'Password-protected stats'}</h2>
     <div id="pwrow">${pwRow()}</div>
     <div class="pwstats">
       <div class="row">
-        <label class="row">Scoresheets
+        <label class="row">Detailed scoresheets
           <select id="sheetsmode">
             <option value="">Off</option>
             <option value="on" ${sheetsOn() ? 'selected' : ''}>On</option>
           </select>
         </label>
         <button class="infobtn" id="sheetsinfo" aria-expanded="${statsUi.showExample}" aria-controls="sheetsex"
-          title="What is a scoresheet?">i</button>
+          title="What is a detailed scoresheet?">i</button>
       </div>
-      <p class="muted" style="margin:6px 0 0">Shows a scoresheet for each game when all games during a round finish.</p>
+      <p class="muted" style="margin:6px 0 0">Shows a detailed scoresheet for each game when all games during a round finish.</p>
       <div id="sheetsex" class="sheetex" ${statsUi.showExample ? '' : 'hidden'}>
-        <p>A scoresheet lists the tossups of a game in order. It shows who buzzed and for how many points, which
+        <p>A detailed scoresheet lists the tossups of a game in order. It shows who buzzed and for how many points, which
           bonus parts each team got, the category, and the score after each tossup. A hatched column means that
           player was out of the game. Here is a short example.</p>
         ${statsUi.showExample ? exampleSheetHtml() : ''}
@@ -927,11 +927,11 @@ function renderStatsSec(a, t, settings) {
     // no password, once the set is clear: asks first, with the warning
     if ($('pwopen')) {
       $('pwopen').onclick = async () => {
-        if (!confirm('Disable the password for scoresheets and buzzpoints?\n\n' + OPEN_WARNING)) return;
+        if (!confirm('Disable the password for detailed scoresheets and buzzpoints?\n\n' + OPEN_WARNING)) return;
         try {
           await saveSettings({ ...settings, statsOpen: true });
           statsUi.want = null; statsUi.changing = false;
-          say('Password disabled: scoresheets and buzzpoints are open to anyone with the player link');
+          say('Password disabled: detailed scoresheets and buzzpoints are open to anyone with the player link');
           showDetail();
         } catch (e) { say(e.message, true); }
       };
@@ -948,7 +948,7 @@ function renderStatsSec(a, t, settings) {
           }
           await saveSettings(next);
           if (hasKey()) remakeBuzzFiles();
-          say(hasKey() ? 'Password enabled' : 'Password enabled: scoresheets and buzzpoints are off until you set one');
+          say(hasKey() ? 'Password enabled' : 'Password enabled: detailed scoresheets and buzzpoints are off until you set one');
           showDetail();
         } catch (e) { say(e.message, true); }
       };

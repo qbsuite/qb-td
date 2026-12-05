@@ -1362,8 +1362,8 @@ const LOCK_SVG = '<svg class="swlock" viewBox="0 0 12 14" width="11" height="13"
   + '<path d="M3 6V4a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'
   + '<rect x="1" y="6" width="10" height="7.5" rx="1.5" fill="currentColor"/></svg>';
 const sheetSwitch = (on, locked) => `<button id="sheetchip" class="sw${on ? ' on' : ''}${locked ? ' locked' : ''}" role="switch"
-  aria-checked="${on}" title="${locked ? 'Locked: enter the password to see scoresheets' : on ? 'Hide scoresheets' : 'Show scoresheets'}">${
-  locked ? LOCK_SVG : ''}<span>Scoresheets</span><span class="swtrack"><span class="swknob"></span></span><span class="swstate">${
+  aria-checked="${on}" title="${locked ? 'Locked: enter the password to see detailed scoresheets' : on ? 'Hide detailed scoresheets' : 'Show detailed scoresheets'}">${
+  locked ? LOCK_SVG : ''}<span>Detailed scoresheets</span><span class="swtrack"><span class="swknob"></span></span><span class="swstate">${
   locked ? 'Locked' : on ? 'On' : 'Off'}</span></button>`;
 
 // Scoresheets are behind the stats password, a viewer can switch them
@@ -1377,13 +1377,13 @@ function sheetOf(g, regTossups) {
   const cr = catmap && catmap.rounds && catmap.rounds[String(g.round)];
   return (e && buildScoresheet(e.qbj, cr ? cr.t : null, regTossups)) || null;
 }
-const sheetWait = (g) => `<p class="muted sxwait">The scoresheet will appear when all ${isTbRound(g.round) ? roundLabel(g.round) : 'round ' + g.round} games finish.</p>`;
+const sheetWait = (g) => `<p class="muted sxwait">The detailed scoresheet will appear when all ${isTbRound(g.round) ? roundLabel(g.round) : 'round ' + g.round} games finish.</p>`;
 // the switch and, while locked and asked, the password field beside it
 function sheetToggle() {
   if (!state.scoresheets) return '';
   const open = Boolean(buzzStored());
   return `<span class="sxtoggle">${!open && sheetAsk
-    ? `<input id="sheetpw" type="password" placeholder="Password" size="12" aria-label="Scoresheet password">
+    ? `<input id="sheetpw" type="password" placeholder="Password" size="12" aria-label="Detailed scoresheet password">
        <button id="sheetgo" class="small primary">View</button>` : ''}${sheetSwitch(open && sheetsShown(), !open)}</span>`;
 }
 // The switch's handlers, for whichever layout drew it. A redraw remounts

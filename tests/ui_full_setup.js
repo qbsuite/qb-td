@@ -1621,12 +1621,12 @@ await runSection('STEP DETAILS', async () => {
   await waitJs(`document.querySelector('[data-step="stats"] .sdetail').textContent === 'Page on · Buzzpoints on'`, 'buzzpoints on');
   await waitJs(`!!document.querySelector('#sheetsmode')`, 'the scoresheets switch');
   await fill('#sheetsmode', 'on', ['change']);
-  await check('HUB-06 steps: "Page on · Scoresheets on · Buzzpoints on"', () => waitJs(`document.querySelector('[data-step="stats"] .sdetail').textContent === 'Page on · Scoresheets on · Buzzpoints on'`, 'both on'));
+  await check('HUB-06 steps: "Page on · Detailed scoresheets on · Buzzpoints on"', () => waitJs(`document.querySelector('[data-step="stats"] .sdetail').textContent === 'Page on · Detailed scoresheets on · Buzzpoints on'`, 'both on'));
   await js(`document.querySelector('#pub').checked = false; document.querySelector('#pub').dispatchEvent(new Event('change')); true`);
-  await check('HUB-06 steps: with the page off, "Page off · …"', () => waitJs(`document.querySelector('[data-step="stats"] .sdetail').textContent === 'Page off · Scoresheets on · Buzzpoints on'`, 'page off'));
+  await check('HUB-06 steps: with the page off, "Page off · …"', () => waitJs(`document.querySelector('[data-step="stats"] .sdetail').textContent === 'Page off · Detailed scoresheets on · Buzzpoints on'`, 'page off'));
   await waitJs(`!!document.querySelector('#pub') && !document.querySelector('#pub').checked`, 'redrawn off');
   await js(`document.querySelector('#pub').checked = true; document.querySelector('#pub').dispatchEvent(new Event('change')); true`);
-  await waitJs(`document.querySelector('[data-step="stats"] .sdetail').textContent === 'Page on · Scoresheets on · Buzzpoints on'`, 'page on');
+  await waitJs(`document.querySelector('[data-step="stats"] .sdetail').textContent === 'Page on · Detailed scoresheets on · Buzzpoints on'`, 'page on');
   // HUB-01: a tournament with every step done opens on Live
   await openHub(T1);
   await check('HUB-01 load: with every step done, the hub opens on Live', () => waitJs(`document.querySelector('.hubtab[data-view="live"]').classList.contains('on')

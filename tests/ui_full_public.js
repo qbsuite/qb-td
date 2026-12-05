@@ -2064,7 +2064,7 @@ async function sectionMain(br) {
   await check('st-18 scoresheets: in Classic each finished game\'s scoresheet sits in the report\'s Scoreboard', async () => {
     const n = await tab.fwait(`document.querySelectorAll('#page-games table.sx').length`, 'scoresheets in the report');
     const wait = await tab.fjs(`[...document.querySelectorAll('#page-games .sxwait')].map((e) => e.textContent)`);
-    return (n === 5 && wait.length === 2 && wait.every((t) => t === 'The scoresheet will appear when all round 4 games finish.')) || { n, wait };
+    return (n === 5 && wait.length === 2 && wait.every((t) => t === 'The detailed scoresheet will appear when all round 4 games finish.')) || { n, wait };
   });
   await tab.click('#sheetchip');
   await check('st-17 scoresheets: pressed again they go Off, remembered (qbtdSheets)', async () => {
@@ -2104,7 +2104,7 @@ async function sectionMain(br) {
   await tab.click('[data-statstage="Playoffs"]');
   await check('st-18 scoresheets: a game of a round not finished says it will appear when all its games finish', async () => {
     const x = await sheet('Alder');
-    return (x && x.none && x.wait === 'The scoresheet will appear when all round 4 games finish.') || x;
+    return (x && x.none && x.wait === 'The detailed scoresheet will appear when all round 4 games finish.') || x;
   });
 
   // st-08: Classic keeps its page across a refresh that brings new games
