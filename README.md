@@ -1360,6 +1360,21 @@ npx wrangler deploy
 Leave `DISCORD_WEBHOOK` unset and the whole feature is dead code: no
 fetch, no query, no write.
 
+**Feedback form.** The footer of the home page, a tournament's hub and the archive pages opens a form (type, message,
+optional email) that posts to `POST /api/feedback`, and the Worker sends
+it to Discord as one message: to `FEEDBACK_WEBHOOK` when that secret is
+set, so feedback can have a channel of its own, otherwise to
+`DISCORD_WEBHOOK`. With neither the route answers 503. Nothing the sender
+types can ping anyone (`allowed_mentions` parses none). Anyone can post,
+so `FEEDBACK_LIMIT` in `wrangler.toml` allows three per minute per IP, a
+hidden honeypot field drops what bots fill in, and the message is capped
+at 4,000 characters. `tests/feedback_route.mjs` pins the route.
+
+```bash
+# optional: a channel of its own
+npx wrangler secret put FEEDBACK_WEBHOOK
+```
+
 **Weekly usage digest.** With a second secret the same channel gets one
 message every Monday (15:00 UTC, a third cron trigger): the last seven
 full UTC days of Worker requests and D1 rows read and written — the

@@ -737,3 +737,23 @@ table.sx th { font-size: 9px; font-weight: 600; text-transform: none; letter-spa
 
 /* the round's own release, while a tiebreaker's is the next thing to do */
 button.advance.advsecond { background: none; color: var(--link); border: 1px solid var(--line); font-weight: 500; }
+
+/* the feedback footer (home page, a tournament's hub, archive pages) and its dialog (feedback.js) */
+.sitefoot {
+  margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--line);
+  font-size: 14px; color: var(--muted);
+}
+.sitefoot button {
+  font: inherit; color: var(--link); background: none; border: none; padding: 0; border-radius: 0; cursor: pointer;
+}
+.sitefoot button:hover { text-decoration: underline; }
+.fbmodal .modal { width: min(480px, calc(100vw - 32px)); display: grid; gap: 12px; }
+.fbmodal .modal h2 { margin: 0; font-size: 18px; text-transform: none; letter-spacing: normal; color: var(--fg); }
+.fbmodal label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.fbmodal label > * { font-weight: 400; font-size: 15px; }
+.fbmodal select { justify-self: start; }
+.fbmodal .invalid { border-color: var(--bad); }
+.fbmodal .fbhp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.fbmodal .fbsay { margin: 0; font-size: 14px; }
+.fbmodal .modalbtns { margin-top: 0; gap: 8px; }
+.fbmodal .sent label, .fbmodal .sent #fbsend { display: none; }

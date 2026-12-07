@@ -493,6 +493,10 @@ ok('2 steps: in order Rooms, Roster, Schedule, Packets + Extras, MODAQ Settings,
   JSON.stringify(await js(`[...document.querySelectorAll('.stepbtn')].map((b) => b.dataset.step + ':' + b.querySelector('.slabel').textContent)`))
   === JSON.stringify(['rooms:Rooms', 'roster:Roster', 'sched:Schedule', 'packets:Packets + Extras',
     'modaq:MODAQ Settings', 'stats:Player page']));
+ok('2 hub: qb-td in the corner leads home, and the feedback footer sits under the hub',
+  JSON.stringify(await js(`(() => { const a = document.querySelector('.sitehead h1 a'), f = document.querySelector('footer.sitefoot');
+    return [a && a.getAttribute('href'), !!f && getComputedStyle(f).display !== 'none' && f.textContent.trim()]; })()`))
+  === JSON.stringify(['index.html', 'Have issues or feedback? Please provide feedback here.']));
 for (const [step, heading] of [['roster', 'Roster'], ['sched', 'Schedule'], ['packets', 'Packets'],
   ['modaq', 'MODAQ settings'], ['stats', 'Player page'], ['rooms', 'Rooms']]) {
   await click(`[data-step="${step}"]`);

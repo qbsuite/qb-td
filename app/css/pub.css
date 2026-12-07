@@ -296,7 +296,7 @@ details.qd .qdmeta.track { line-height: 20px; }
 .sitetable tr.off td { color: var(--muted); }
 .sitetable tr.off td a { color: var(--muted); }
 
-/* the way home (t.html, s.html): qb-td before the page's name, as a path;
+/* the way home (t.html, s.html, archive.html): qb-td before the page's name, as a path;
    on a phone, a line of its own above the name. A long name wraps; the
    round and Refresh beside it stay whole. */
 .wrap > header h1 { min-width: 0; }

@@ -2958,6 +2958,23 @@ async function sectionSnapshots(br) {
     const standings = await arch.fwait(`document.querySelectorAll('#page-standings table tr').length`, 'the archived standings');
     return (gh.length === 0 && standings > 4) || { gh: gh.map((x) => x.url), standings };
   });
+  await check('archive: "qb-td /" before the name leads home, the feedback footer sits under the page, no Buzzer button', async () => {
+    const x = await arch.js(`(() => { const a = document.querySelector('header a.homemark'), n = document.querySelector('#tname'), f = document.querySelector('footer.sitefoot');
+      const ar = a && a.getBoundingClientRect(), nr = n.getBoundingClientRect();
+      return { href: a && a.getAttribute('href'), sep: a && (a.nextElementSibling || {}).textContent, before: !!ar && ar.right <= nr.left,
+        fab: !!document.querySelector('.bzfab'),
+        foot: !!f && getComputedStyle(f).display !== 'none' && f.textContent.trim(),
+        below: !!f && f.getBoundingClientRect().top >= document.getElementById('out').getBoundingClientRect().bottom - 1 }; })()`);
+    return (x.href === 'index.html' && x.sep === '/' && x.before && !x.fab
+      && x.foot === 'Have issues or feedback? Please provide feedback here.' && x.below) || x;
+  });
+  await check('archive: "here" opens the feedback form on the message', async () => {
+    await arch.click('#fbopen');
+    const x = await arch.js(`({ open: !document.querySelector('.fbmodal').hidden, focus: document.activeElement.id,
+      kinds: [...document.querySelectorAll('#fbkind option')].map((o) => o.textContent) })`);
+    await arch.js(`document.getElementById('fbcancel').click(), true`);
+    return (x.open && x.focus === 'fbtext' && x.kinds.join('|') === 'Bug|Feature request|Question|Other') || x;
+  });
   await arch.close();
   d1exec(`UPDATE tournaments SET pub_snapshot = NULL WHERE id = ${T.tid}`);
 }

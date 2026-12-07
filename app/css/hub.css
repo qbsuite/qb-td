@@ -7,6 +7,7 @@
 body.hubpage .wrap { max-width: 1180px; padding: 22px 32px 64px; }
 .sitehead { font-size: 14px; gap: 20px; align-items: center; margin-bottom: 26px; }
 .sitehead h1 { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+.sitehead h1 a.homelink { color: inherit; } /* index.html: home from a tournament's hub, in the look it had as plain text */
 .sitehead a.muted, .hubnav a { color: var(--muted); }
 
 /* buttons that read as links: row actions, Copy, Set, Delete */

@@ -56,6 +56,13 @@ type = "ratelimit"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
 
+# Cap on the home page's feedback form (worker.js postFeedback), per IP.
+[[unsafe.bindings]]
+name = "FEEDBACK_LIMIT"
+type = "ratelimit"
+namespace_id = "1002"
+simple = { limit = 3, period = 60 }
+
 # Public-snapshot publisher (worker.js "public snapshots on GitHub"):
 # publishes the public page's heavy blobs to a GitHub data repo every
 # minute so viewers fetch them from raw.githubusercontent.com instead of

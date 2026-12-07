@@ -1,3 +1,13 @@
+Release Notes for 12/6/2026
+
+[ HUB ]
+- Added a feedback form, linked at the bottom of the home page and of each tournament's hub.
+- qb-td in the top left of a tournament's hub leads to the home page.
+
+[ ARCHIVE ]
+- qb-td before the tournament's name leads to the home page, and the feedback form is linked at the bottom.
+- Archived tournaments no longer show the Buzzer button.
+
 Release Notes for 12/5/2026
 
 [ LIVE HUB ]

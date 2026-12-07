@@ -2112,6 +2112,56 @@ async function postAlert(env, alert) {
   return msg && /^\d{5,25}$/.test(String(msg.id)) ? String(msg.id) : null;
 }
 
+/* ---------- feedback ----------
+   The feedback form (home page, hubs, archive pages): a kind, the message, and an optional
+   email to answer, posted to Discord as one embed. FEEDBACK_WEBHOOK when
+   set (a channel of its own), otherwise DISCORD_WEBHOOK; neither and the
+   route answers 503. Anyone can post, so FEEDBACK_LIMIT caps it per IP,
+   a filled honeypot (`hp`, a field people never see) is thanked and
+   dropped, and the text is cut to what one embed holds. Nothing the
+   sender types can ping anyone: allowed_mentions parses none. */
+export const FEEDBACK_KINDS = ['Bug', 'Feature request', 'Question', 'Other'];
+const FEEDBACK_MAX = 4000;   // an embed's description holds 4096
+const FEEDBACK_COLOR = 0xeb459e;
+
+export function feedbackBody({ kind, text, email, agent }) {
+  const fields = [];
+  if (email) fields.push({ name: 'Email', value: email, inline: true });
+  if (agent) fields.push({ name: 'Browser', value: agent.slice(0, 300), inline: false });
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: 'Feedback: ' + kind,
+      color: FEEDBACK_COLOR,
+      description: text,
+      fields,
+      timestamp: new Date().toISOString(),
+    }],
+  };
+}
+
+async function postFeedback(request, env) {
+  const url = (env.FEEDBACK_WEBHOOK || env.DISCORD_WEBHOOK || '').trim();
+  if (!url) return err(env, 503, 'feedback is off');
+  if (env.FEEDBACK_LIMIT) {
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const { success } = await env.FEEDBACK_LIMIT.limit({ key: 'fb:' + ip });
+    if (!success) return err(env, 429, 'too many messages, wait a minute');
+  }
+  let body;
+  try { body = await request.json(); } catch (e) { return err(env, 400, 'bad json'); }
+  if (body && body.hp) return json(env, { ok: true });
+  const kind = FEEDBACK_KINDS.includes(body?.kind) ? body.kind : null;
+  const text = typeof body?.text === 'string' ? body.text.trim() : '';
+  const email = typeof body?.email === 'string' ? body.email.trim() : '';
+  if (!kind) return err(env, 400, 'unknown kind');
+  if (!text || text.length > FEEDBACK_MAX) return err(env, 400, 'bad message length');
+  if (email && (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return err(env, 400, 'bad email');
+  const agent = request.headers.get('User-Agent') || '';
+  const sent = await hook({ DISCORD_WEBHOOK: url }, 'POST', null, feedbackBody({ kind, text, email, agent }));
+  return sent ? json(env, { ok: true }) : err(env, 502, 'could not send');
+}
+
 // Move a tournament's one message on to `alert`. The new message is
 // posted before the old one is deleted, so a webhook failing halfway
 // leaves the channel with the old line rather than none. `quiet` edits in
@@ -7254,6 +7304,7 @@ async function route(request, env, ctx, url) {
   // admin secret, shown to the TO exactly once by the dashboard.
   if (path === '/api/tournaments' && method === 'POST') return createTournament(request, env, ctx);
   if (path === '/api/sets' && method === 'POST') return createSet(request, env, ctx);
+  if (path === '/api/feedback' && method === 'POST') return postFeedback(request, env);
 
   // A mirror invite: read what it is, or start it (once).
   if ((m = path.match(/^\/i\/([a-z0-9]{10,40})$/)) && method === 'GET') return getInvite(env, m[1]);

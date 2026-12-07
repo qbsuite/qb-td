@@ -555,8 +555,10 @@ function teamGames(team) {
 
 // The players' buzzer (buzzer_pub.js): fetched only once the tournament
 // has buzzer rooms (state.buzzer), then brought up to date by each load.
+// An archived tournament has no rooms to buzz in, so never there.
 let buzzerPub = null;
 function mountBuzzer() {
+  if (usingArchive()) return;
   if (state.buzzer !== 1 && !buzzerPub) return;
   buzzerPub = buzzerPub || import('./buzzer_pub.js');
   buzzerPub.then((m) => m.mountBuzzer({
