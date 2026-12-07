@@ -23,7 +23,7 @@ import { buzzSummaryHtml, tossupTextHtml, buzzListHtml, tossupMetaHtml, bonusMet
   bonusAnswersHtml, mainAnswerHtml } from './buzzview.js';
 import { categoryQuestionStats, catBreakdown } from '../engine/cats.js';
 import { buildSite, setCategories, setCatLines, identOf,
-  setQuestionPlays, setBuzzNav, setPacketRows, setEarlierRows, setBuzzSummary,
+  setQuestionPlays, setBuzzNav, setPacketRows, setEarlierRows, setBuzzSummary, setSlotPlays,
   setQuestionTable } from '../engine/setstats.js';
 
 const SNAP_TIMEOUT_MS = 8000; // a hung snapshot must fall back like a failed one
@@ -51,6 +51,14 @@ export function mountSetView(root, source, opts = {}) {
     <div class="setout"></div>`;
   const msg = root.querySelector('.setmsg');
   const out = root.querySelector('.setout');
+  // a question's version switch (questionHtml): shows that version's text and buzzes
+  out.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qv]');
+    if (!b) return;
+    const body = b.closest('.qdbody');
+    body.querySelectorAll('[data-qv]').forEach((x) => x.classList.toggle('on', x === b));
+    body.querySelectorAll('[data-qg]').forEach((x) => { x.hidden = x.dataset.qg !== b.dataset.qv; });
+  });
   const sitebar = root.querySelector('.sitebar');
   const tabBtn = (name) => root.querySelector(`[data-tab="${name}"]`);
 
@@ -565,8 +573,6 @@ export function mountSetView(root, source, opts = {}) {
     return packets[key];
   }
 
-  const homeLabel = (kind, h) => `packet ${h.p}${(state.packets || {})[h.p] === h.v ? '' : ' v' + h.v} `
-    + (kind === 't' ? 'T' : 'B') + h.pos;
   const rooms = (n) => n + ' room' + (n === 1 ? '' : 's');
 
   // one wording's plays over that wording's text
@@ -576,6 +582,10 @@ export function mountSetView(root, source, opts = {}) {
       : bonusBodyHtml(item, group.results);
   }
 
+  // One question. Read the same way everywhere: its text and every buzz,
+  // nothing more. Worded differently somewhere: a version switch (v1 · v2,
+  // or packet 7 v1 for where it sat before a move), each version with its
+  // own text and buzzes; the numbers in the summary count them all.
   function questionHtml(row, p, v, texts) {
     const kind = row.kind;
     const itemAt = (h) => {
@@ -584,55 +594,42 @@ export function mountSetView(root, source, opts = {}) {
       return (list && list[h.pos - 1]) || null;
     };
     const own = { p, v, pos: row.pos };
-    // this wording's text: the packet on screen, or — when that version
-    // can't be read yet — anywhere else the same wording was played
-    const sameItem = itemAt(own) || (row.same && row.same.homes.map(itemAt).find(Boolean)) || null;
-    const anyItem = sameItem || row.others.flatMap((g) => g.homes.map(itemAt)).find(Boolean) || null;
-    const groups = [row.same, ...row.others].filter(Boolean);
-    const elsewhere = row.same
-      ? row.same.homes.filter((h) => !(h.p === p && h.v === v && h.pos === row.pos)) : [];
-    const moved = groups.some((g) => g.homes.some((h) => h.p !== p));
-
-    const badges = (row.others.length ? ` <span class="pill">${row.others.length + 1} wordings</span>` : '')
-      + (moved ? ' <span class="pill">Moved</span>' : '');
+    // the wording on screen first (even with no plays yet), then the others
+    const current = row.same || { buzzes: [], results: [], homes: [own], heard: 0 };
+    const groups = [current, ...row.others];
+    const labelOf = (g) => [...new Set(g.homes.map((h) => (h.p === p ? 'v' + h.v : `packet ${h.p} v${h.v}`)))]
+      .sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).join(', ');
+    const itemOf = (g) => (g === current ? itemAt(own) : null) || g.homes.map(itemAt).find(Boolean) || null;
+    const anyItem = groups.map(itemOf).find(Boolean) || null;
     let meta;
     if (!row.heard) meta = '<span class="muted">Not played yet</span>';
-    else if (kind === 't') {
-      meta = tossupMetaHtml(groups.flatMap((g) => g.buzzes), row.heard, (row.same || groups[0]).buzzes);
-    } else meta = rooms(row.heard) + ' &middot; ' + bonusMetaHtml(groups.flatMap((g) => g.results));
-
-    const body = [];
-    if (row.same) {
-      if (elsewhere.length) {
-        body.push(`<div class="revnote">Same wording, also read as ${elsewhere.map((h) =>
-          esc(homeLabel(kind, h)) + ' (' + rooms(h.games) + ')').join(', ')} — counted together.</div>`);
-      }
-      body.push(groupHtml(kind, row.same, sameItem));
-    } else if (row.heard) {
-      body.push(`<div class="revnote">No site has heard this wording yet.</div>`
-        + (sameItem ? groupHtml(kind, { buzzes: [], results: [] }, sameItem) : ''));
-    } else if (sameItem) body.push(groupHtml(kind, { buzzes: [], results: [] }, sameItem));
-    for (const g of row.others) {
-      body.push(`<div class="revblock">
-        <div class="revnote"><b>${g.rev < row.rev ? 'Earlier' : 'Another'} wording</b> — read as ${g.homes.map((h) =>
-          esc(homeLabel(kind, h))).join(', ')} &middot; ${rooms(g.heard)}. Its buzzes are marked on the text those
-          rooms heard; they count towards the numbers above.</div>
-        ${groupHtml(kind, g, g.homes.map(itemAt).find(Boolean) || null)}
-      </div>`);
-    }
+    else if (kind === 't') meta = tossupMetaHtml(groups.flatMap((g) => g.buzzes), row.heard, current.buzzes);
+    else meta = rooms(row.heard) + ' &middot; ' + bonusMetaHtml(groups.flatMap((g) => g.results));
+    // ordered by version, the one on screen picked
+    const order = groups.map((g, i) => ({ g, i, label: labelOf(g) }))
+      .sort((x, y) => x.label.localeCompare(y.label, undefined, { numeric: true }));
+    const body = groups.length < 2 ? groupHtml(kind, current, itemOf(current))
+      : `<div class="vers">${order.map(({ i, label }) => `<button class="${i === 0 ? 'on' : ''}" data-qv="${i}">${esc(label)}</button>`).join('')}</div>`
+        + groups.map((g, i) => `<div data-qg="${i}"${i === 0 ? '' : ' hidden'}>${groupHtml(kind, g, itemOf(g))}</div>`).join('');
     return `
       <details class="qd${kind === 'b' ? ' bonus' : ''}">
         <summary><span class="roundcell">${kind === 't' ? 'T' : 'B'}${row.pos}</span>
           ${kind === 't'
             ? (anyItem ? mainAnswerHtml(anyItem.answer) : '<span class="muted">(no packet text)</span>')
-            : bonusAnswersHtml(anyItem)}${badges}
+            : bonusAnswersHtml(anyItem)}${groups.length > 1 ? ` <span class="muted">${esc(order.map((o) => o.label).join(' · '))}</span>` : ''}
           <span class="qdmeta">${meta}</span></summary>
-        <div class="qdbody">${body.join('')}</div>
+        <div class="qdbody">${body}</div>
       </details>`;
   }
 
   // Every tossup of the set on one table, hardest first: its answer where
   // the text can be read, where it sits, and how it converted everywhere.
+  // a question's wordings as By Packet labels them: v1 · v2, or packet 7 v1 for one read elsewhere
+  // one wording's versions together (v2, v3), the wordings apart (v1 · v2, v3)
+  const versionsLabel = (t) => t.versions.map((g) => g.map(([pp, vv]) => (t.home && pp === t.home.p ? 'v' + vv : `packet ${pp} v${vv}`))
+    .sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).join(', '))
+    .sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).join(' · ');
+
   async function renderBuzzTable(box, index) {
     const { tossups } = setQuestionTable(index, catmap, state.packets);
     if (!tossups.length) { box.innerHTML = '<div class="muted">No finished games</div>'; return; }
@@ -650,16 +647,15 @@ export function mountSetView(root, source, opts = {}) {
       return tu ? mainAnswerHtml(tu.answer) : '<span class="muted">(no text)</span>';
     };
     const rows = [...tossups].sort((a, b) => (a.gets / a.heard) - (b.gets / b.heard) || b.heard - a.heard);
-    box.innerHTML = `<div class="muted" style="font-size:13px;margin-bottom:8px">Every tossup with plays, hardest first.
-      A question counts wherever it was read; the packet and number are where it sits now.</div>
+    box.innerHTML = `
       <div class="tablewrap"><table>
-        <tr><th>where</th><th class="name">answer</th><th class="name">category</th>
+        <tr><th class="num">packet</th><th class="num">#</th><th class="name">answer</th><th class="name">category</th>
           <th class="num sep">heard</th>${rows.some((t) => t.powers) ? '<th class="num sep">power</th>' : ''}
           <th class="num sep">conv</th><th class="num sep">neg</th><th class="num sep">avg word</th></tr>
         ${rows.map((t) => `<tr>
-          <td class="muted" style="white-space:nowrap">${t.home ? `packet ${t.home.p} T${t.home.pos}` : '–'}${
-            (state.packets || {})[t.home && t.home.p] === (t.home && t.home.v) ? '' : ' <span class="pill">Not current</span>'}</td>
-          <td class="name">${answerOf(t)}${t.wordings > 1 ? ` <span class="pill">${t.wordings} wordings</span>` : ''}</td>
+          <td class="num muted">${t.home ? t.home.p : '–'}</td><td class="num muted">${t.home ? t.home.pos : ''}</td>
+          <td class="name">${answerOf(t)}${t.wordings > 1 ? ` <span class="muted">${esc(versionsLabel(t))}</span>` : ''}${
+            t.home && (state.packets || {})[t.home.p] !== t.home.v ? ' <span class="muted">removed</span>' : ''}</td>
           <td class="name muted">${esc(t.cat)}${t.sub ? ' · ' + esc(t.sub) : ''}</td>
           <td class="num sep">${t.heard}</td>${rows.some((x) => x.powers) ? `<td class="num sep">${pct1(t.powers / t.heard)}</td>` : ''}
           <td class="num sep"><span class="${t.gets ? 'ok' : 'bad'}">${pct1(t.gets / t.heard)}</span></td>
@@ -668,7 +664,80 @@ export function mountSetView(root, source, opts = {}) {
       </table></div>`;
   }
 
+  // By Packet: one row per spot of the packet. A spot read the same way in
+  // every version shows that text and every buzz on it; a spot that read
+  // something else in another version (reworded, replaced, swapped) gets a
+  // version switch, each version with what was read there and its buzzes.
+  // (All Tossups follows a question wherever it went.)
+  async function renderPacketSlots(box, sel) {
+    const p = sel.p;
+    const slots = setSlotPlays(activeSites());
+    const played = [...new Set([...slots.keys()].filter((k) => k.startsWith(p + ':')).map((k) => Number(k.split(':')[1])))];
+    if (!played.length) { box.innerHTML = '<div class="muted">No finished games</div>'; return; }
+    const versions = [...new Set([...played, sel.v])].sort((a, b) => a - b);
+    box.innerHTML = '<div class="muted">Loading packet</div>';
+    const texts = new Map();
+    let denied = false;
+    await Promise.all(versions.map(async (vv) => {
+      try { texts.set(vv, await fetchPacket(p, vv)); }
+      catch (e) { if (source.gated && String(e.message).includes('bad password')) denied = true; }
+    }));
+    if (denied) { source.lock(); render(); return; }
+    if (tab !== 'buzz' || buzzSel !== sel) return; // moved on mid-fetch
+    const rowsOf = (kind) => {
+      const list = (vv) => { const pk = texts.get(vv); return (pk && (kind === 't' ? pk.tossups : pk.bonuses)) || []; };
+      const n = Math.max(0, ...versions.map((vv) => list(vv).length),
+        ...[...slots.keys()].filter((k) => k.startsWith(`${p}:`) && k.split(':')[2] === kind).map((k) => Number(k.split(':')[3])));
+      const out = [];
+      for (let pos = 1; pos <= n; pos++) {
+        // what each version had here, grouped by wording (the same question, word for word)
+        const groups = [];
+        for (const vv of versions) {
+          const item = list(vv)[pos - 1] || null;
+          const plays = slots.get(`${p}:${vv}:${kind}:${pos}`) || { heard: 0, buzzes: [], results: [] };
+          if (!item && !plays.heard) continue;
+          const id = identOf(catmap, p, vv, kind, pos);
+          const key = id.ident.startsWith('q') ? id.ident + ':' + id.rev : JSON.stringify(item);
+          let g = groups.find((x) => x.key === key);
+          if (!g) { g = { key, vs: [], item, heard: 0, buzzes: [], results: [] }; groups.push(g); }
+          g.vs.push(vv);
+          g.item = g.item || item;
+          g.heard += plays.heard;
+          g.buzzes.push(...plays.buzzes);
+          g.results.push(...plays.results);
+        }
+        if (groups.length) out.push({ kind, pos, groups });
+      }
+      return out;
+    };
+    box.innerHTML = [...rowsOf('t'), ...rowsOf('b')].map((r) => slotHtml(r, sel.v)).join('');
+  }
+
+  function slotHtml({ kind, pos, groups }, current) {
+    for (const g of groups) g.buzzes.sort((a, b) => a.position - b.position);
+    const label = (g) => g.vs.map((x) => 'v' + x).join(', ');
+    const cur = groups.find((g) => g.vs.includes(current)) || groups[groups.length - 1];
+    const ci = groups.indexOf(cur);
+    let meta;
+    if (!cur.heard) meta = '<span class="muted">Not played yet</span>';
+    else if (kind === 't') meta = tossupMetaHtml(cur.buzzes, cur.heard, cur.buzzes);
+    else meta = rooms(cur.heard) + ' &middot; ' + bonusMetaHtml(cur.results);
+    const body = groups.length < 2 ? groupHtml(kind, cur, cur.item)
+      : `<div class="vers">${groups.map((g, i) => `<button class="${i === ci ? 'on' : ''}" data-qv="${i}">${esc(label(g))}</button>`).join('')}</div>`
+        + groups.map((g, i) => `<div data-qg="${i}"${i === ci ? '' : ' hidden'}>${groupHtml(kind, g, g.item)}</div>`).join('');
+    return `
+      <details class="qd${kind === 'b' ? ' bonus' : ''}">
+        <summary><span class="roundcell">${kind === 't' ? 'T' : 'B'}${pos}</span>
+          ${kind === 't'
+            ? (cur.item ? mainAnswerHtml(cur.item.answer) : '<span class="muted">(no packet text)</span>')
+            : bonusAnswersHtml(cur.item)}${groups.length > 1 ? ` <span class="muted">${esc(groups.map(label).join(' · '))}</span>` : ''}
+          <span class="qdmeta">${meta}</span></summary>
+        <div class="qdbody">${body}</div>
+      </details>`;
+  }
+
   async function renderBuzzPacket(box, sel, index) {
+    if (!sel.earlier) { await renderPacketSlots(box, sel); return; }
     const v = sel.v;
     const rows = sel.earlier
       ? setEarlierRows(index, catmap, state.packets, sel.p, v)
@@ -730,7 +799,8 @@ export function mountSetView(root, source, opts = {}) {
       && x.p === y.p && x.v === y.v && !!x.earlier === !!y.earlier;
     const choices = [
       ...nav.packets.map((pk) => ({ p: pk, v: state.packets[pk], earlier: false })),
-      ...nav.earlier.map(([pk, vv]) => ({ p: pk, v: vv, earlier: true })),
+      // a packet still in the set shows its earlier versions in By Packet: only a packet the set dropped is listed apart
+      ...nav.earlier.filter(([pk]) => !(String(pk) in (state.packets || {}))).map(([pk, vv]) => ({ p: pk, v: vv, earlier: true })),
     ];
     if (buzzSel !== 'summary' && buzzSel !== 'table') {
       buzzSel = choices.find((c) => same(c, buzzSel))
@@ -749,7 +819,7 @@ export function mountSetView(root, source, opts = {}) {
           ${choices.filter((c) => !c.earlier).map((c) =>
             `<a href="#" class="chip${same(c, buzzSel) ? ' on' : ''}" data-buzzsel="${choices.indexOf(c)}">Packet ${c.p}</a>`).join('')}
         </div>
-        ${nav.earlier.length ? `<div class="chips sub">
+        ${choices.some((c) => c.earlier) ? `<div class="chips sub">
           <span class="muted" style="font-size:13px">No longer in the set</span>
           ${choices.filter((c) => c.earlier).map((c) =>
             `<a href="#" class="chip${same(c, buzzSel) ? ' on' : ''}" data-buzzsel="${choices.indexOf(c)}">Packet ${c.p} v${c.v}</a>`).join('')}

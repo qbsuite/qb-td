@@ -55,7 +55,10 @@ const wordingKey = (parts) => parts.map((p) => tokens(p).join(' ')).join(' | ');
 function answerKey(answer) {
   const s = stripTags(answer).replace(/^\s*ANSWER:\s*/i, '');
   const cut = s.search(/[[(]/);
-  return tokens(cut > 0 ? s.slice(0, cut) : s).filter((w) => w !== '*').join(' ');
+  // a leading article is not the answer ("the snare drum" is "snare drum")
+  const w = tokens(cut > 0 ? s.slice(0, cut) : s).filter((x) => x !== '*');
+  while (w.length > 1 && ['the', 'a', 'an'].includes(w[0])) w.shift();
+  return w.join(' ');
 }
 
 // the answerline for a person: first answer, tags off, cut short
@@ -65,20 +68,58 @@ function answerLabel(answer) {
   return (cut > 0 ? s.slice(0, cut) : s).replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
+// A question's category, for matching: the category alone ('history'),
+// not its subcategory, which an editor may well change in a rewrite. From
+// the set's category map entry ({c} or {u}, worker.js packetCategories,
+// which reads a .docx's tags too) or the question's own field; '' unknown.
+const catName = (entry, q) => String((entry && (entry.c || entry.u)) || (q && q.category) || '').trim();
+const catKey = (entry, q) => catName(entry, q).toLowerCase();
+
 /** A normalized packet (read_core.js normalizePacket) as the two lists
-    this module matches: {t: [{key, answer, label}], b: [...]}. */
-export function packetQuestions(packet) {
-  const t = (packet.tossups || []).map((q) => ({
-    key: wordingKey([q.question]), answer: answerKey(q.answer), label: answerLabel(q.answer) }));
-  const b = (packet.bonuses || []).map((q) => ({
+    this module matches: {t: [{key, answer, label, cat}], b: [...]}.
+    `cats`: the version's entry in the set's category map ({t, b}), when
+    there is one. */
+export function packetQuestions(packet, cats = null) {
+  const ct = (cats && cats.t) || [];
+  const cb = (cats && cats.b) || [];
+  const t = (packet.tossups || []).map((q, i) => ({
+    key: wordingKey([q.question]), answer: answerKey(q.answer), label: answerLabel(q.answer), cat: catKey(ct[i], q), catName: catName(ct[i], q) }));
+  const b = (packet.bonuses || []).map((q, i) => ({
     key: wordingKey([q.leadin || '', ...(Array.isArray(q.parts) ? q.parts : [])]),
     answer: (Array.isArray(q.answers) ? q.answers : []).map(answerKey).join(' / '),
     label: (Array.isArray(q.answers) ? q.answers : []).map(answerLabel).join(' / ').slice(0, 80),
+    cat: catKey(cb[i], q),
+    catName: catName(cb[i], q),
   }));
   return { t, b };
 }
 
-const revOf = (item) => ({ key: item.key, answer: item.answer, label: item.label || '' });
+const revOf = (item) => ({ key: item.key, answer: item.answer, label: item.label || '', ...(item.cat ? { cat: item.cat, catName: item.catName || item.cat } : {}) });
+// A bonus's wording key is its leadin and parts joined by ' | ' (wordingKey):
+// which of them differ, as ['leadin', 'part 2', …]
+function changedParts(a, b) {
+  const x = a.split(' | '), y = b.split(' | ');
+  const out = [];
+  if (x[0] !== y[0]) out.push('leadin');
+  // the same parts in another order: reordered, not each one changed
+  const px = x.slice(1), py = y.slice(1);
+  if (px.join('|') !== py.join('|') && [...px].sort().join('|') === [...py].sort().join('|')) return [...out, 'parts reordered'];
+  for (let i = 1; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) out.push('part ' + i);
+  return out;
+}
+// two categories that don't rule out one question: equal, or either unknown
+const sameCat = (a, b) => !a || !b || a === b;
+// The same answerline: a tossup's, exactly; a bonus's, most of its parts'
+// answers (2 of 3), since an editor often swaps one part and keeps the rest.
+export function sameAnswerline(kind, a, b) {
+  if (!a || !b) return false;
+  if (kind !== 'b') return a === b;
+  const x = a.split(' / ').filter(Boolean), y = b.split(' / ').filter(Boolean);
+  const left = [...y];
+  let both = 0;
+  for (const w of x) { const i = left.indexOf(w); if (i >= 0) { both++; left.splice(i, 1); } }
+  return both >= Math.max(1, Math.ceil((2 * Math.max(x.length, y.length)) / 3));
+}
 
 // Dice coefficient over adjacent-word pairs. Pairs, not words: two
 // tossups on the same subject share a lot of vocabulary and almost no
@@ -97,7 +138,10 @@ function dice(a, b) {
 }
 
 const SAME_QUESTION = 0.5;        // phrasing overlap that makes it the same question...
-const SAME_WITH_ANSWER = 0.25;    // ...or less, when the answerline also agrees
+const SAME_WITH_ANSWER = 0.25;    // ...or less, when the answerline and category also agree...
+// ...or none at all, a question rewritten from scratch, when it is in the
+// same packet with the same answerline and category. Never the answerline
+// alone across packets: "Italy" answers many different questions.
 
 export function emptyLedger() {
   return { v: 1, seq: 0, questions: {} };
@@ -191,20 +235,29 @@ export function matchPacket(ledger, packet, questions, current = true) {
       if (assigned[i]) return;
       for (const id of ids) {
         if (used.has(id)) continue;
+        const q = next.questions[id];
         let best = 0;
         let sameAnswer = false;
-        for (const r of next.questions[id].revs) {
+        for (const r of q.revs) {
           best = Math.max(best, dice(gramsOf(item.key), gramsOf(r.key)));
-          if (item.answer && r.answer === item.answer) sameAnswer = true;
+          if (sameAnswerline(kind, item.answer, r.answer) && sameCat(item.cat, r.cat)) sameAnswer = true;
         }
+        // where it sits (or last sat): this packet, and this very place
+        const home = q.at || q.last || null;
+        const here = !!home && home[0] === packet;
         if (best >= SAME_QUESTION || (sameAnswer && best >= SAME_WITH_ANSWER)) pairs.push({ i, id, score: best });
+        // joined on its answer and category alone: rewritten, as the report says
+        else if (sameAnswer && here) pairs.push({ i, id, score: (home[1] === i + 1 ? 0.2 : 0.1) + best / 10, rewritten: true });
       }
     });
     pairs.sort((x, y) => y.score - x.score);
-    for (const { i, id } of pairs) {
+    for (const { i, id, rewritten } of pairs) {
       if (assigned[i] || used.has(id)) continue;
       next.questions[id].revs.push(revOf(list[i]));
-      assigned[i] = { id, rev: next.questions[id].revs.length, edited: true };
+      const before = next.questions[id].revs[next.questions[id].revs.length - 2];
+      assigned[i] = { id, rev: next.questions[id].revs.length, edited: true, rewritten: !!rewritten,
+        // a bonus: which of its leadin and parts changed from the wording before
+        ...(kind === 'b' && before ? { parts: changedParts(before.key, list[i].key) } : {}) };
       used.add(id);
     }
 
@@ -228,7 +281,10 @@ export function matchPacket(ledger, packet, questions, current = true) {
         delete next.questions[a.id].last;
       }
       q[kind].push([Number(a.id), a.rev]);
-      report.push({ kind, pos, id: Number(a.id), rev: a.rev, isNew, edited: a.edited, from });
+      report.push({ kind, pos, id: Number(a.id), rev: a.rev, isNew, edited: a.edited, from,
+        ...(a.rewritten ? { rewritten: true } : {}), ...(a.parts ? { parts: a.parts } : {}),
+        // (for moved and maybe, below)
+        _was: !isNew && was && was[0] === packet ? was[1] : null, _answer: item.answer });
     });
   }
 
@@ -243,7 +299,57 @@ export function matchPacket(ledger, packet, questions, current = true) {
       }
     }
   }
+  // moved: out of order against the rest of the packet, or from another
+  // packet. A question pushed down one place by an inserted question (or
+  // up by a removed one) keeps its order, and is not moved.
+  for (const kind of ['t', 'b']) {
+    const mine = report.filter((r) => r.kind === kind && r._was !== null);
+    const keep = new Set(longestRising(mine.map((r) => r._was)).map((i) => mine[i]));
+    for (const r of report.filter((x) => x.kind === kind)) {
+      r.moved = !!r.from && (r.from[0] !== packet || !keep.has(r));
+    }
+    // a swap: the run keeps one of the two, but both changed places
+    for (const r of mine) {
+      if (r.moved || !r.from) continue;
+      if (mine.some((x) => x.moved && x._was === r.pos && x.pos === r._was)) r.moved = true;
+    }
+  }
+  // maybe: a new question with the answer of one that is in no packet now
+  // (it just left this one, or a rewrite moved it here): very likely the
+  // same question, but too unlike it to say so without a person
+  for (const r of report) {
+    if (r.isNew) {
+      const cand = Object.entries(next.questions).filter(([id, x]) => Number(id) !== r.id && x.kind === r.kind && !x.at
+        && sameAnswerline(r.kind, r._answer, x.revs[x.revs.length - 1].answer));
+      // one that sat in this packet first
+      cand.sort((a, b) => ((b[1].last || [])[0] === packet) - ((a[1].last || [])[0] === packet));
+      if (cand.length) r.maybe = Number(cand[0][0]);
+    }
+    delete r._was;
+    delete r._answer;
+  }
   return { ledger: next, q, report, dropped };
+}
+
+// The indexes of a longest strictly rising run (not necessarily adjacent) in `xs`.
+export function longestRising(xs) {
+  const tails = [];
+  const prev = new Array(xs.length).fill(-1);
+  for (let i = 0; i < xs.length; i++) {
+    let lo = 0, hi = tails.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[tails[mid]] < xs[i]) lo = mid + 1; else hi = mid; }
+    if (lo > 0) prev[i] = tails[lo - 1];
+    tails[lo] = i;
+  }
+  const out = [];
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) out.unshift(i);
+  return out;
+}
+
+/** A question as an editor knows it: its answer and category, "Italy (Geography)". */
+export function questionName(item) {
+  if (!item) return 'a question';
+  return item.label + (item.catName ? ` (${item.catName})` : '');
 }
 
 /**
@@ -306,7 +412,7 @@ export function matchSummary({ report, dropped }, packet) {
   const total = report.length;
   const isNew = report.filter((r) => r.isNew);
   const moved = report.filter((r) => r.from && r.from[0] !== packet);
-  const shifted = report.filter((r) => r.from && r.from[0] === packet);
+  const shifted = report.filter((r) => r.moved && r.from && r.from[0] === packet);
   const edited = report.filter((r) => r.edited);
   const parts = [];
   const same = report.filter((r) => !r.isNew && !r.edited && !r.from).length;

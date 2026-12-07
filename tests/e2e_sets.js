@@ -55,8 +55,8 @@ ok('bad set link 404', r.status === 404);
 const setSlug = 'e2e-set-' + rnd();
 r = await call('/api/sets', { method: 'POST', json: { name: 'E2E Set', slug: setSlug } });
 ok('create set', r.status === 200 && r.body.admin_secret.length >= 10, r.body);
-ok('set link lives a year', r.body.closes > Date.now() + 364 * 24 * 3600 * 1000
-  && r.body.closes < Date.now() + 366 * 24 * 3600 * 1000, r.body.closes);
+ok('set link lives two years', r.body.closes > Date.now() + 729 * 24 * 3600 * 1000
+  && r.body.closes < Date.now() + 731 * 24 * 3600 * 1000, r.body.closes);
 const setSecret = r.body.admin_secret;
 const sid = r.body.id;
 let S = '/s/' + setSecret;
@@ -65,6 +65,19 @@ r = await call('/api/sets', { method: 'POST', json: { name: 'dupe', slug: setSlu
 ok('duplicate set slug rejected', r.status === 409);
 r = await call('/api/sets', { method: 'POST', json: { name: 'x', slug: 'No Good' } });
 ok('bad set slug rejected', r.status === 400);
+// the home page sends no URL name: it comes from the name, -2 when taken
+{
+  const nm = 'E2E Auto ' + rnd();
+  const base = nm.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  r = await call('/api/sets', { method: 'POST', json: { name: nm } });
+  ok('a set with no URL name gets one from its name', r.status === 200 && r.body.slug === base, r.body);
+  r = await call('/api/sets', { method: 'POST', json: { name: nm } });
+  ok('the same name again moves on to -2', r.status === 200 && r.body.slug === base + '-2', r.body);
+  r = await call('/api/sets', { method: 'POST', json: { name: '' } });
+  ok('still no set without a name', r.status === 400 && r.body.error === 'name required', r.body);
+  // these two don't count against the run's daily set limit
+  d1exec("UPDATE sets SET creator_ip = 'earlier-run' WHERE name LIKE 'E2E Auto %'");
+}
 
 r = await call(S);
 ok('set detail', r.status === 200 && r.body.set.slug === setSlug && r.body.packets.length === 0, r.body);
@@ -158,13 +171,10 @@ r = await call('/i/' + invite);
 ok('invite describes the mirror', r.status === 200 && r.body.set === 'E2E Set' && r.body.name === 'Stanford mirror'
   && r.body.slug === mirrorSlug && r.body.packets === 2 && r.body.started === null, r.body);
 
-r = await call('/i/' + invite, { method: 'POST', json: { name: 'Stanford mirror', slug: 'x' } });
-ok('start rejects a bad slug', r.status === 400);
-r = await call('/i/' + invite);
-ok('a rejected start leaves the invite startable', r.body.started === null);
-
-r = await call('/i/' + invite, { method: 'POST', json: { name: 'Stanford Mirror of E2E', slug: mirrorSlug } });
-ok('start the mirror', r.status === 200 && r.body.admin_secret.length >= 10 && r.body.rounds === 2, r.body);
+// the TD names nothing: the site's label and the URL name the editor gave it
+r = await call('/i/' + invite, { method: 'POST', json: { name: 'ignored', slug: 'x' } });
+ok('start the mirror', r.status === 200 && r.body.admin_secret.length >= 10 && r.body.rounds === 2
+  && r.body.name === 'Stanford mirror' && r.body.slug === mirrorSlug, r.body);
 ok('a created mirror is an ordinary tournament: a week of setup',
   r.body.closes > Date.now() + (7 * 24 - 1) * 3600 * 1000 && r.body.closes < Date.now() + (7 * 24 + 1) * 3600 * 1000);
 const A = '/a/' + r.body.admin_secret;
@@ -388,16 +398,15 @@ r = await call(A);
 ok('the chosen round points at the set\'s packet',
   r.body.rounds.find((x) => x.number === 6).packet_r2_key === r.body.rounds.find((x) => x.number === 3).packet_r2_key, r.body.rounds);
 
-// a TD's own packet is theirs: the set stops touching that round
+// a site plays the set's packets: a fix is the editors' to upload
 r = await call(`${A}/packet?round=3&name=Own3.json`, { method: 'POST', body: packet('TD-OWN', 'History') });
-ok('TD overrides a round', r.status === 200);
+ok('a site\'s TD cannot upload a packet of their own', r.status === 403, r.body);
 r = await call(`${S}/packet?packet=3&name=Round3-v2.json`, { method: 'POST', body: packet('SETSECRET-R3V2', 'Trash') });
-ok('a fix follows the packet to the round the TD put it on, not the overridden one',
-  r.body.version === 2 && r.body.mirrors === 1, r.body);
+ok('a fix follows the packet to each round it is on', r.body.version === 2 && r.body.mirrors === 1, r.body);
 r = await call(A);
-ok('round 6 took the fix, round 3 stayed the TD\'s',
+ok('rounds 3 and 6 both took the fix',
   r.body.rounds.find((x) => x.number === 6).packet_name === 'Round3-v2.json'
-  && r.body.rounds.find((x) => x.number === 3).packet_name === 'Own3.json', r.body.rounds);
+  && r.body.rounds.find((x) => x.number === 3).packet_name === 'Round3-v2.json', r.body.rounds);
 r = await call(`${A}/setpacket`, { method: 'POST', json: { round: 6, packet: null } });
 ok('TD clears a round', r.status === 200, r.body);
 r = await call(A);
@@ -422,8 +431,8 @@ ok('editor sees how long each mirror can still change',
   && r.body.mirrors[0].tournament.started === mirrorStarted, r.body.mirrors[0].tournament);
 await tick();
 r = await call(S + '/state');
-ok('state follows: played pin, pinned fix, own packet, retired rounds',
-  JSON.stringify(r.body.mirrors[0].vmap) === JSON.stringify({ 1: [1, 1], 2: [2, 2], 3: null })
+ok('state follows: played pin, pinned fix, the fix on round 3, retired rounds',
+  JSON.stringify(r.body.mirrors[0].vmap) === JSON.stringify({ 1: [1, 1], 2: [2, 2], 3: [3, 2] })
   && JSON.stringify(r.body.packets) === JSON.stringify({ 1: 2, 3: 2 }), r.body);
 ok('state sees the mirror\'s page go public', r.body.mirrors[0].page === true);
 
@@ -490,6 +499,103 @@ ok('state sees the mirror\'s page go public', r.body.mirrors[0].page === true);
   ok('an unlocked mirror\'s rebuilt public state has its buzzpoints again', Boolean(builtBuzz()), builtBuzz());
 }
 
+/* ---------- the set's locks, MODAQ settings and buzzpoints passwords ---------- */
+
+{
+  const setNow = async () => JSON.parse((await call(S)).body.set.settings || '{}');
+  const saveSet = async (patch) => call(S, { method: 'POST', json: { settings: { ...(await setNow()), ...patch } } });
+  const tdSettings = async () => JSON.parse((await call(A)).body.tournament.settings || '{}');
+  const pubState = async () => { await tick(); return (await call('/pub/' + mirrorSlug)).body; };
+  await call(A, { method: 'POST', json: { published: true } });
+
+  // MODAQ settings: the set's go into its open mirrors, and stay
+  r = await saveSet({ gameFormat: 'pace' });
+  ok('set format saved', r.status === 200, r.body);
+  ok('set format pushed into its open mirror', (await tdSettings()).gameFormat === 'pace');
+  r = await call(A);
+  ok('the mirror\'s dashboard is told the format is the set\'s', r.body.tournament.set.format === true, r.body.tournament.set);
+  await call(A, { method: 'POST', json: { settings: { ...(await tdSettings()), gameFormat: 'acf' } } });
+  ok('a TD\'s own format change keeps the set\'s', (await tdSettings()).gameFormat === 'pace');
+
+  // buzzpoints locked on: still behind the TD's own password
+  const tdKey = (await tdSettings()).buzz;
+  const tdTok = await buzzToken('mirrorpw', tdKey);
+  const unlock = (tok) => call(`/pub/${mirrorSlug}/unlock`, tok ? { headers: { Authorization: 'Buzz ' + tok } } : {});
+  await call(A, { method: 'POST', json: { settings: { ...(await tdSettings()), buzz: { ...tdKey, mode: 'off' } } } });
+  let st = await pubState();
+  ok('the TD\'s own buzzpoints off: none on the page', st.buzz === null, st.buzz);
+  r = await saveSet({ locks: { buzz: 'on' } });
+  ok('lock buzzpoints on', r.status === 200);
+  st = await pubState();
+  ok('locked on, buzzpoints show behind the TD\'s password', st.buzz === 'password' && st.buzz_kdf.salt === tdKey.salt, st.buzz_kdf);
+  r = await unlock(tdTok);
+  ok('the TD\'s password unlocks them', r.status === 200 && typeof r.body.key === 'string', r.body);
+  const mq = await text(`/pub/${mirrorSlug}/qpacket?round=1`, { Authorization: 'Buzz ' + tdTok });
+  ok('and opens the played packet', mq.status === 200 && mq.body.includes('SETSECRET-R1V1'), mq.status);
+  ok('a wrong password is refused', (await unlock(await buzzToken('nope', tdKey))).status === 401);
+
+  // a site's TD can't switch the password off: only the set clears it
+  await call(A, { method: 'POST', json: { settings: { ...(await tdSettings()), statsOpen: true } } });
+  st = await pubState();
+  ok('the TD\'s own No password does nothing on a set\'s site', st.buzz === 'password', st.buzz);
+
+  // Set is clear: open on every site, through the set's own copy
+  r = await saveSet({ clear: true });
+  ok('set open key kept', !!r2get(`s/${sid}/open-key.json`));
+  st = await pubState();
+  ok('Set is clear opens the site', st.buzz === 'open', st.buzz);
+  const oq = await text(`/pub/${mirrorSlug}/qpacket?round=1`);
+  ok('and its played packet, with no password', oq.status === 200 && oq.body.includes('SETSECRET-R1V1'), oq.status);
+  r = await saveSet({ clear: false });
+  ok('the open copy goes with it', (() => { try { r2get(`s/${sid}/open-key.json`); return false; } catch (e) { return true; } })());
+  ok('closed again', (await text(`/pub/${mirrorSlug}/qpacket?round=1`)).status === 401);
+  await call(A, { method: 'POST', json: { settings: { ...(await tdSettings()), statsOpen: false, buzz: { ...tdKey, mode: 'password' } } } });
+
+  // scoresheets locked on, the TD's password holding them
+  r = await saveSet({ locks: { sheets: 'on' } });
+  st = await pubState();
+  ok('scoresheets locked on show behind the TD\'s password', st.scoresheets === true, st.scoresheets);
+
+  // put the set back as the rest of the run had it
+  const back = await setNow();
+  delete back.locks;
+  delete back.clear;
+  await call(S, { method: 'POST', json: { settings: { ...back, gameFormat: 'acf' } } });
+  await call(A, { method: 'POST', json: { published: false } });
+
+  // sites: a new link, removing a started one, deleting an unused one
+  r = await call(`${S}/mirrors`, { method: 'POST', json: { name: 'Toronto', host: 'Toronto', event_date: '2026-11-07' } });
+  const sTor = r.body;
+  r = await call(`${S}/mirrors/${sTor.id}/renew`, { method: 'POST' });
+  ok('a new link for an unused invite', r.status === 200 && r.body.id === sTor.id && r.body.invite !== sTor.invite, r.body);
+  ok('the old link stops working', (await call('/i/' + sTor.invite)).status === 404);
+  const torInvite = r.body.invite;
+  r = await call('/i/' + torInvite);
+  ok('the new one works, with the set\'s choices and the tournament\'s name', r.status === 200 && r.body.format === 'acf'
+    && r.body.locks && r.body.host === 'Toronto' && r.body.tournament === 'E2E Set @ Toronto', r.body);
+  // the name is the set editor's, whatever the TD sends; the URL name
+  // follows it, and moves on when it is taken
+  await call('/api/tournaments', { method: 'POST', json: { name: 'Squatter', slug: 'e2e-set-toronto' } });
+  r = await call('/i/' + torInvite, { method: 'POST', json: { name: 'Mine', slug: 'my-own-slug' } });
+  ok('a site starts under the set\'s name', r.status === 200 && r.body.name === 'E2E Set @ Toronto', r.body);
+  ok('its URL name follows the name, past one already taken', /^e2e-set-toronto-\d+$/.test(r.body.slug), r.body.slug);
+  const torTid = r.body.id;
+  r = await call(`${S}/mirrors/${sTor.id}/renew`, { method: 'POST' });
+  ok('a started site gets no new link', r.status === 409, r.body);
+  r = await call(`${S}/mirrors/${sTor.id}`, { method: 'DELETE' });
+  ok('remove a started site', r.status === 200);
+  r = await call(S);
+  ok('it leaves the list', !r.body.mirrors.some((m) => m.id === sTor.id), r.body.mirrors);
+  ok('and the set\'s stats', d1row(`SELECT hidden FROM set_mirrors WHERE id = ${sTor.id}`).hidden === 1);
+  ok('its tournament carries on', d1row(`SELECT id FROM tournaments WHERE id = ${torTid}`).id === torTid);
+  r = await call(`${S}/mirrors`, { method: 'POST', json: { name: 'Toronto', host: 'Toronto' } });
+  const torNew = r.body.id;
+  r = await call(`${S}/mirrors/${torNew}`, { method: 'DELETE' });
+  ok('delete an unused invite', r.status === 200 && !d1row(`SELECT id FROM set_mirrors WHERE id = ${torNew}`));
+  r = await call(`${S}/mirrors/${torNew}`, { method: 'DELETE' });
+  ok('a deleted invite is gone', r.status === 404);
+}
+
 /* ---------- a tournament that already exists joins the set ---------- */
 
 {
@@ -534,18 +640,140 @@ ok('state sees the mirror\'s page go public', r.body.mirrors[0].page === true);
   ok('and can reach its files', r.status === 200 && Array.isArray(r.body.files), r.body);
 }
 
+/* ---------- a site's TD places the set's packets ---------- */
+
+// A site's TD puts the set's packets where they like: moves them between
+// rounds, onto a tiebreaker slot, a packet twice; a fix follows it there.
+{
+  r = await call(`${S}/mirrors`, { method: 'POST', json: { name: 'Elm', host: 'Elm' } });
+  r = await call('/i/' + r.body.invite, { method: 'POST', json: {} });
+  const E = '/a/' + r.body.admin_secret;
+  const cur = (await call(S)).body.packets.filter((p) => !p.retired).map((p) => p.packet).sort((x, y) => x - y);
+  const [pA, pB] = cur;
+  // the rounds the site starts with are the set's packet numbers
+  const keyOf = async (n) => ((await call(E)).body.rounds.find((x) => x.number === n) || {}).packet_r2_key || null;
+  const k2 = await keyOf(pB);
+  r = await call(E + '/packets/move', { method: 'POST', json: { from: pB, to: 50 } });
+  ok('a set\'s site moves a packet to another round', r.status === 200 && (await keyOf(50)) === k2 && (await keyOf(pB)) === null, r.body);
+  r = await call(E + '/setpacket', { method: 'POST', json: { round: 901, packet: pB } });
+  ok('and puts a set packet on a tiebreaker slot', r.status === 200 && (await keyOf(901)) === k2, r.body);
+  r = await call(E + '/setpacket', { method: 'POST', json: { round: 60, packet: pB } });
+  ok('and the same packet on a second round', r.status === 200 && (await keyOf(60)) === k2);
+  r = await call(`${S}/packet?packet=${pB}&name=Moved.json`, { method: 'POST', body: packet('SETSECRET-R2MOVED', 'History') });
+  const k2b = (await keyOf(50));
+  ok('a fix the editors upload follows the packet to each place it sits', k2b !== k2 && (await keyOf(60)) === k2b && (await keyOf(901)) === k2b, [k2, k2b]);
+  // any of the set's packets can be read (the hub's chips put it in Extras)
+  await call(E + '/setpacket', { method: 'POST', json: { round: pA, packet: null } });
+  const k1 = d1row(`SELECT r2_key FROM set_packets WHERE set_id = ${sid} AND packet = ${pA} AND retired = 0`).r2_key;
+  const dl = await text(`${E}/file?key=${encodeURIComponent(k1)}&parsed=1`);
+  ok('a set packet on no round of the site still reads, as questions', dl.status === 200 && dl.body.includes('"tossups"'), dl.status);
+  const other = await text(`${E}/file?key=${encodeURIComponent('s/999999/packet/1/v1-x/x.json')}`);
+  ok('another set\'s packet does not', other.status === 403, other.status);
+}
+
+/* ---------- packets that trade questions: no site hears one twice ---------- */
+
+// Editors swap a question of packet 3 with one of packet 7 and upload the
+// new packet 7. A site that already played the old packet 3 has heard the
+// question the new packet 7 holds: it stays on the old packet 7. A site
+// that has played neither takes the new one.
+{
+  d1exec("UPDATE sets SET creator_ip = 'earlier-run'");
+  r = await call('/api/sets', { method: 'POST', json: { name: 'E2E Swap ' + rnd() } });
+  const W = '/s/' + r.body.admin_secret;
+  await call(`${W}/packet?packet=3&name=P3.json`, { method: 'POST', body: packet('SWAP-THREE', 'History') });
+  await call(`${W}/packet?packet=7&name=P7.json`, { method: 'POST', body: packet('SWAP-SEVEN', 'History') });
+  let etag = null;
+  const qmap = async (p, v, t, b) => {
+    const res = await call(W + '/qmap', { method: 'POST', body: JSON.stringify({ packet: p, v, q: { t, b }, etag }) + '\n' + JSON.stringify({ v: 1, seq: 9, questions: {} }) });
+    if (res.status === 200) etag = res.body.etag;
+    return res;
+  };
+  await qmap(3, 1, [[1, 1], [2, 1]], [[3, 1]]);
+  await qmap(7, 1, [[4, 1], [5, 1]], [[6, 1]]);
+  const site = async (nm) => {
+    const inv = await call(`${W}/mirrors`, { method: 'POST', json: { name: nm, host: nm } });
+    const made = await call('/i/' + inv.body.invite, { method: 'POST', json: {} });
+    const A = '/a/' + made.body.admin_secret;
+    return { A, id: (await call(A)).body.tournament.id };
+  };
+  const played3 = await site('Oak');
+  const fresh = await site('Elm');
+  const keyOf = async (t, n) => ((await call(t.A)).body.rounds.find((x) => x.number === n) || {}).packet_r2_key || null;
+  const p7v1 = await keyOf(fresh, 7);
+  // Oak's rooms have been handed round 3
+  d1exec(`UPDATE rounds SET served = 1 WHERE tournament_id = ${played3.id} AND number = 3`);
+  // the new packet 7: tossup 1 is packet 3's tossup 1 (id 1)
+  r = await call(`${W}/packet?packet=7&name=P7b.json`, { method: 'POST', body: packet('SWAP-SEVEN-B', 'History') });
+  const p7v2 = await keyOf(fresh, 7);
+  ok('a new packet 7 reaches the sites that have not opened it', p7v2 && p7v2 !== p7v1 && (await keyOf(played3, 7)) === p7v2, [p7v1, p7v2]);
+  r = await qmap(7, 2, [[1, 1], [5, 1]], [[6, 1]]);
+  ok('once its questions are known, the site that heard one of them is named', r.status === 200 && r.body.kept.length === 1
+    && r.body.kept[0].site === 'Oak' && r.body.kept[0].round === 7 && r.body.kept[0].version === 1
+    && r.body.kept[0].kind === 't' && r.body.kept[0].pos === 1 && r.body.kept[0].heardIn === 3, r.body);
+  ok('and stays on the old packet 7', (await keyOf(played3, 7)) === p7v1);
+  ok('a site that has heard none of them keeps the new one', (await keyOf(fresh, 7)) === p7v2);
+  // a later fix of packet 7 (same questions) leaves Oak where it is
+  r = await call(`${W}/packet?packet=7&name=P7c.json`, { method: 'POST', body: packet('SWAP-SEVEN-C', 'History') });
+  r = await qmap(7, 3, [[1, 1], [5, 2]], [[6, 1]]);
+  ok('a later fix of the new packet 7 puts it back on the old one again', r.body.kept.length === 1 && (await keyOf(played3, 7)) === p7v1, r.body);
+}
+
+/* ---------- a packet in halves on two rounds (packets/copy) ---------- */
+
+// Any tournament: right-click splits a packet, and its other half goes on
+// another round or tiebreaker slot, the same blob read twice. A packet
+// uploaded onto one of those rounds later leaves the other one alone.
+{
+  r = await call('/api/tournaments', { method: 'POST', json: { name: 'Halves', slug: 'e2e-set-halves' } });
+  const H = '/a/' + r.body.admin_secret;
+  const keyOf = async (n) => { const b = (await call(H)).body; return ([...b.rounds, ...(b.tbRounds || [])].find((x) => x.number === n) || {}).packet_r2_key || null; };
+  await call(`${H}/packet?round=3&name=Half.json`, { method: 'POST', body: packet('HALVES-ONE', 'Science') });
+  const k = await keyOf(3);
+  r = await call(H + '/packets/copy', { method: 'POST', json: { from: 3, to: 4 } });
+  ok('a packet copies onto a second round, the same blob', r.status === 200 && (await keyOf(4)) === k && (await keyOf(3)) === k, r.body);
+  r = await call(H + '/packets/copy', { method: 'POST', json: { from: 3, to: 902 } });
+  ok('and onto a tiebreaker slot', r.status === 200 && (await keyOf(902)) === k, r.body);
+  r = await call(H + '/packets/copy', { method: 'POST', json: { from: 7, to: 8 } });
+  ok('a round with no packet copies nothing', r.status === 404, r.status);
+  r = await call(H + '/packets/copy', { method: 'POST', json: { from: 3, to: 3 } });
+  ok('nor onto itself', r.status === 400, r.status);
+  // the same file name uploaded on round 3 again: round 4 keeps what it read
+  const before = (await text(`${H}/file?key=${encodeURIComponent(k)}`)).body;
+  await call(`${H}/packet?round=3&name=Half.json`, { method: 'POST', body: packet('HALVES-TWO', 'History') });
+  const k3 = await keyOf(3);
+  ok('a new upload on round 3 goes beside the shared file', k3 !== k && (await keyOf(4)) === k, [k, k3]);
+  ok('and round 4 still reads the first file', (await text(`${H}/file?key=${encodeURIComponent(k)}`)).body === before);
+  // a packet off its row (the hub's Remove from…, or a drag back to the chips)
+  r = await call(H + '/packets/clear', { method: 'POST', json: { round: 4 } });
+  ok('a round\'s packet comes off', r.status === 200 && (await keyOf(4)) === null && (await keyOf(902)) === k, r.body);
+  ok('and its file stays for the round still reading it', (await text(`${H}/file?key=${encodeURIComponent(k)}`)).status === 200);
+  r = await call(H + '/packets/clear', { method: 'POST', json: { round: 902 } });
+  ok('a tiebreaker slot\'s too', r.status === 200 && (await keyOf(902)) === null, r.body);
+  r = await call(H + '/packets/clear', { method: 'POST', json: { round: 0 } });
+  ok('a bad round is refused', r.status === 400, r.status);
+}
+
 /* ---------- hiding, revoking, rotating, expiry ---------- */
 
 r = await call(`${S}/mirrors/${mirrorId}`, { method: 'POST', json: { hidden: true } });
 ok('hide a mirror', r.status === 200);
-await tick();
-r = await call('/pubset/' + setSlug);
+// the set's rebuild can wait a tick behind the sites the run queued before it
+for (let i = 0; i < 3; i++) {
+  await tick();
+  r = await call('/pubset/' + setSlug);
+  if (!r.body.mirrors.some((m) => m.id === tid)) break;
+}
 ok('hidden mirror leaves the set page', !r.body.mirrors.some((m) => m.id === tid), r.body.mirrors);
 r = await call(`/pubset/${setSlug}/rounds?m=${tid}&n=1`);
 ok('hidden mirror\'s games are not served', r.status === 404);
 await call(`${S}/mirrors/${mirrorId}`, { method: 'POST', json: { hidden: false } });
-await tick();
-r = await call('/pubset/' + setSlug);
+// as above: the rebuild can wait a tick behind the sites queued before it
+for (let i = 0; i < 3; i++) {
+  await tick();
+  r = await call('/pubset/' + setSlug);
+  if ((r.body.mirrors.find((m) => m.id === tid) || { rounds: {} }).rounds['1'] !== undefined) break;
+}
 ok('unhidden mirror returns with its state',
   (r.body.mirrors.find((m) => m.id === tid) || { rounds: {} }).rounds['1'] !== undefined, r.body.mirrors);
 

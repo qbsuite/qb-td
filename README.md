@@ -314,60 +314,107 @@ line mirrors up as early as they like, and the question-security story
 of a running tournament (room links serve nothing before Start, and
 every link is dead 72 h after it) is exactly what it was. An invite can start the mirror and therefore read the packets,
 so it should travel the way the packets themselves would; the set
-dashboard shows which invites are still unused, and revokes them.
+dashboard's Sites tab shows which invites are still unused.
 
-- **Packets, not rounds.** The set numbers its packets; which round a
-  mirror reads a packet in is its TD's call (a mirror starts with packet
-  N on round N, and the dashboard's Packets tab puts any packet on any
-  round — skip one, reorder them, keep some for playoffs). Everything
-  set-wide is keyed by the packet a game was read from, never by the
-  round it was played in.
-- **Packets are referenced, not copied.** A mirror's rounds point at the
-  set's packet blobs. Every upload of a packet is a new immutable
-  **version** and the one before it is retired, never deleted. So a fix
-  uploaded mid-season reaches every *running* mirror that has not
-  opened that packet yet, while a mirror that has stays pinned to the
-  text its buzz positions belong to. "Opened" means the first room was
-  handed the packet (`rounds.served`), not the first game coming back:
-  once one moderator is reading a version the whole site stays on it,
-  because two versions inside one site's round could never be told apart
-  afterwards. A TD may still upload their own packet for a round; the
-  set then stops updating that round there, and its games drop out of
-  the set's category stats and buzzpoints (its scores still count).
-  Removing a packet from the set takes it out of running mirrors that
-  have not opened it.
-- **Questions keep their identity through rewording and repacketizing.**
-  Editors fix wording, move questions between packets, split and merge
-  packets. Each packet version can carry a *question map* — per
-  position, `[question id, wording revision]` — computed in the editor's
-  browser at upload (`app/engine/qmatch.js`, against a ledger of every
-  question the set has held; the ledger is question text, so it lives
-  encrypted under the set's key and only the set link reads it) and
-  stored, text-free, beside the categories in the set's public map. The
-  editor is told what each upload did ("41 unchanged · 1 reworded (T1)",
-  "1 moved in (T3 from packet 2 T5)", "1 no longer in the set"), and a
-  version that was never matched — a packet the browser could not read —
-  is labelled so and offered a Match button. On the buzzpoints tab this
-  means: a packet's page lists its *current* questions, each with every
-  play of it anywhere (whatever round, whatever packet it sat in then);
-  plays on the current wording are drawn over the current text, plays on
-  an earlier wording get their own block over the text those rooms
-  actually heard ("2 wordings", "moved" badges say which); and questions
-  that are in no current packet any more stay reachable under the
-  version that last held them. Set-wide category stats read each site's
-  version of each packet, so a question counts under the category it
-  had where it was played.
-- **A person checks every packet.** The set dashboard's Review panel
-  (Packets → Versions → Review) lays a version out the way a reviewer
-  reads it — answerline, length, how each tossup opens and ends, each
-  bonus's parts with their answers and values — and flags what looks
-  mis-parsed (`app/engine/packetcheck.js`: a two-part bonus, a stray
-  `[10]`, "ANSWER:" inside a question, two tossups sharing an answerline,
-  missing category data…). Warnings are hints, never verdicts; a packet
-  chip stays red until someone marks the version **checked**. The same
-  panel shows what the matcher decided each question is and lets the
-  editor overrule it — "this is packet 2 T5" or "this is new" — and the
-  buzzpoints follow the correction (`qmatch.js` `assignQuestion`).
+Sets are made from the home page (the Tournament / Set switch above the
+create row; "Your sets" lists the ones this device made or opened), and
+the set dashboard is laid out like a tournament's hub, with four tabs:
+
+- **Packets** — upload and replace packets and the extras pool.
+- **Sites** — one row per site: its name (one Site field, which is also
+  the host the archive uses), its date, the tournament it makes, and an
+  invite. An unused invite can be given a *New link* (the old one stops
+  working) or deleted. A started site can be *Removed*: its tournament
+  carries on as its TD's, but leaves the set's list, stats and archive
+  (`set_mirrors.revoked` and `hidden`); add the site again for a fresh
+  invite. Game files download per site, or all at once, a folder per
+  site. A packet whose questions could not be parsed is red and says so,
+  and one the parse check flagged shows how many warnings, which list
+  under the packets on a click.
+- **Stats** — combined stats, category stats and buzzpoints across the
+  sites, through the set link (no password).
+- **Settings** — what the sites' TDs may not change, in the TD hub's
+  order: Category stats, then the two behind a password, Buzzpoints and
+  Detailed scoresheets, each **TD picks / On / Off** (`settings.locks`,
+  worker.js `setLocks`). A lock is applied when a mirror's settings are
+  *read*, never written into the mirror, so a change reaches every site,
+  running or finished, within a minute (their player pages rebuild), and
+  taking it off gives each TD back what they had chosen. The TD's hub
+  shows a locked setting greyed out, with a lock and "Locked by <set>".
+  Buzzpoints and scoresheets locked On still sit behind **the site TD's
+  own password** (the hub asks for one); the editors read everything
+  through the set link anyway. The set's **MODAQ settings** (its reader
+  game format) are written into each site still open (`pushSetFormat`;
+  a closed one keeps the format it played with) and the TD's MODAQ step
+  is locked; "TD picks" leaves them to each site.
+
+**Set is clear.** A site's TD can't switch the password off; the set
+does that for all its sites at once, once nobody will play the set again
+(Settings → Set is clear: Yes, behind the same warning the TD hub gives;
+`settings.clear`). Every site's buzzpoints and scoresheets are then open,
+the Worker reading finished rounds through the set's own open copy of its
+key (`s/<sid>/open-key.json`), which goes again the moment it is switched
+back off.
+
+**Names.** A site's tournament is named by the set, "<set> @ <site>", and
+its URL name follows the name, with -2, -3… when that one is taken; the
+TD's invite page has a Create tournament button and nothing to fill in.
+The set's own URL name comes from its name the same way: the home page's
+Set form asks for a name only.
+
+**Where the packets go is the site's call.** The editors upload; the
+site's TD has the same packet tools as any tournament. The set's current
+packets are chips on the site's Packets step ("From <set>", packetsui.js
+`library`), each usable any number of times: dropped on a round or a
+tiebreaker slot it points that slot at the packet (`chooseSetPacket`),
+dropped on Extras its questions are split into the site's own pool. Placed
+packets drag between rounds and tiebreaker slots (`movePacket`), and back
+up onto the chips to come off their row (`POST packets/clear`; on a
+tournament of its own, the TD's file is staged again). Each placed packet's ▾ (or a right-click on its row)
+offers Split into first half / second half, Whole packet, Swap halves and
+Remove (deciders.js); the half no row reads waits as a chip under Halves,
+and dropped elsewhere puts the same packet there (`POST packets/copy`) on
+that half. This works on any tournament with a schedule, set or not. The
+"which packet each round reads" table only flags a packet on two rounds
+when they read the same part. A fix the editors upload finds the packet by its key, not its
+round, so it reaches each round and tiebreaker slot holding it that no
+room has opened yet (`mirrorsOpenFor`); set-wide stats count per
+question, so two halves of one packet never count twice.
+
+**How a question is recognized** (`qmatch.js`). The same wording is the
+same question. Most of its phrasing kept (word pairs, 50%) is the same
+question reworded. The same answerline and category (the category alone,
+not its subcategory, from the set's category map, which reads a .docx's
+tags too) with a quarter of the phrasing is the same question, anywhere;
+in the same packet it needs no phrasing at all, so a question rewritten
+from scratch keeps its stats. The answerline alone never joins two
+questions: "Italy" answers many, in other categories and other packets.
+
+**Packets that trade questions.** Editors swap a question of packet 3 with
+one of packet 7. Each keeps its identity in its new packet. Uploading only
+one half says so ("Packet 7 still has T1: upload its new version too").
+A new version reaches every site that hasn't opened its packet, but once
+its questions are known (`putQmap`), a site that has already heard one of
+them in a round handed to a room or played stays on the newest older
+version holding none of them (`keepHeardRounds`), and the upload notice
+names it, so no site hears a question twice.
+
+**A site plays the set's packets.** Its TD places them (below) but can't
+upload a packet of their own onto a round or tiebreaker slot: a fix is the
+editors' to upload, so it reaches every site and the set's stats stay one
+set of questions (`uploadPacket` refuses a set's site). Extras still take
+the site's own questions.
+
+**Changes.** The set's Packets tab shows, under the packets, the whole
+set as a grid (packets across, tossups and bonuses down), each spot marked
+by what an upload did to it: reworded, moved, new to the set
+(`setchanges.js`, from the versions' question maps and the ledger). Set
+versions run v1 (the first upload of each packet) and one per upload
+after it; picking one shows what that upload changed, with that packet's
+changes listed under the grid. A new question with the answer of one
+that left the set is listed under **To check**, with **Same question**
+to link it (`qmatch.js` `assignQuestion`). Parse warnings show beside
+each packet (`app/engine/packetcheck.js`); they are hints, never verdicts.
 - **Conversion statistics.** The categories tab has a tossups view (per
   category or subcategory: heard, power / conversion / dead rates, negs,
   bonus PPB), a bonuses view (PPB, the 0/10/20/30 split, and how each
@@ -409,12 +456,12 @@ dashboard shows which invites are still unused, and revokes them.
   a packet version once any one mirror has every room in for a round
   that read it. Whoever holds that password can read those questions
   while later mirrors are still to play: when to hand it out is the
-  editor's call, and the dashboard says so. The same editors can switch
-  their **mirrors' own buzzpoints off** (Settings → "Mirrors may run
-  their own buzzpoints"): while unticked no mirror of the set shows any
-  question text, whatever its TD configured, and the TD's dashboard says
-  why. The editor's own Stats tab needs no password — the set link
-  already is the key.
+  editor's call. The same editors can lock their **mirrors' buzzpoints
+  Off** (Settings → Buzzpoints → Off): then no mirror of the set shows
+  any question text, whatever its TD configured. The editor's own Stats
+  tab needs no password — the set link already is the key. The public
+  set page itself is no longer offered (12/6); a set that has it on
+  keeps the switch, to turn it off.
 - **Set-wide stats are per site, side by side.** Team names mean
   something only inside their own mirror ("Team A" plays at three
   sites), and so does the re-upload rule. So the engine runs once per
@@ -469,7 +516,7 @@ dashboard shows which invites are still unused, and revokes them.
 - **Room links serve nothing before Start** (403 "Tournament hasn't
   started"): no packet, tiebreaker, roster, schedule or upload, whatever
   the setup week has left — so a week of setup can't leak round 1 early.
-- **Set links live a year; invites live until started, revoked, or the
+- **Set links live two years; invites live until started, revoked, or the
   set closes.** See "Question sets" above — a mirror started from an
   invite is an ordinary tournament on the clocks in this section.
 - **Packets are only reachable through a bucket link, and only for rounds
@@ -1360,6 +1407,25 @@ npx wrangler deploy
 Leave `DISCORD_WEBHOOK` unset and the whole feature is dead code: no
 fetch, no query, no write.
 
+**The board.** One more message lists the tournaments by phase — *Setting
+up*, *Running*, *Finished* (the last 14 days) and, apart, *Sims*
+(`qbtd-sim-` slugs) — oldest first in each, with the set and site of a
+mirror and when it closes (a finished one: its games), so a tournament is
+found without scrolling back through its alerts. Never-started ones are
+left out once their setup week ends. When a tournament moves — created,
+started, finished — the board is posted afresh at the bottom of the
+alerts channel and the previous one deleted, so there is always one and
+Discord notifies; what moved is said above it (**New:** …, **Started:**
+…, **Finished:** …) and marked ▶ on its line. Games coming in don't
+repost it. The hourly cron and each creation and start look; the posted
+message's id and each tournament's phase in it live in R2
+(`alerts/board.json`). Dates are Discord timestamps, shown in each
+reader's own time zone. A finished tournament with a public page and
+games has an **Archive** link beside it, through the Worker
+(`WORKER_URL/go/archive/<slug>`, which redirects to the pre-filled issue
+the alert's button opens); a set's site says *auto-archived* instead when
+the wrap-up archives those itself.
+
 **Feedback form.** The footer of the home page, a tournament's hub and the archive pages opens a form (type, message,
 optional email) that posts to `POST /api/feedback`, and the Worker sends
 it to Discord as one message: to `FEEDBACK_WEBHOOK` when that secret is
@@ -1807,6 +1873,19 @@ leaves the issue open with a link to the log; reopen it to try again. An
 issue for a slug that is already archived runs `edit` instead: that is
 how an archived tournament joins a set after the fact (an issue titled
 `Archive <name>` with `slug:` and `set:` lines).
+
+**Automatically, for a set's sites.** Their set, site, host and date are
+all known, so with an `ARCHIVE_TOKEN` secret — a fine-grained token with
+*Issues: write* on `ARCHIVE_REPO`, belonging to someone who can push
+there, since the workflow checks the issue's author — the hourly wrap-up
+opens the issue itself when a published site with games closes, and the
+Finished alert links to it (*Archive issue*) instead of offering the
+button. Every other tournament waits for a person to press Archive. Sims
+are never archived. Without the token, nothing changes.
+
+```bash
+npx wrangler secret put ARCHIVE_TOKEN
+```
 
 `add` reads the public routes, writes the frozen capture
 (`app/archive/<slug>.js`), generates the six report pages

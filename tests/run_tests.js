@@ -28,7 +28,8 @@ import { categoryStats, categoryTeamStats, catPlayerLines, catTeamLines, catBrea
 import { buzzSettings, buzzToken, sha256Hex, sha256HexJs, BUZZ_ITERS } from '../app/js/buzzkey.js';
 import { buildScoresheet, teamInitials, catTag, liveRows, liveSheet } from '../app/engine/scoresheet.js';
 import { sheetHtml, exampleSheetHtml } from '../app/js/sheetview.js';
-import { buildSite, siteNames, setStandings, setCategories, setCatLines, setQuestionLines, setQuestionPlays, setBuzzNav, setPacketRows, setEarlierRows, setBuzzSummary, setQuestionTable, setBonusLines } from '../app/engine/setstats.js';
+import { buildSite, siteNames, setStandings, setCategories, setCatLines, setQuestionLines, setQuestionPlays, setBuzzNav, setPacketRows, setEarlierRows, setBuzzSummary, setQuestionTable, setBonusLines, setSlotPlays } from '../app/engine/setstats.js';
+import { setChanges, setVersions, rowsAsOf } from '../app/engine/setchanges.js';
 import { packetQuestions, matchPacket, matchSummary, assignQuestion, ledgerChoices, checkLedger, ledgerProblem } from '../app/engine/qmatch.js';
 import { checkPacket } from '../app/engine/packetcheck.js';
 import { buildPlan, planGroups, rebracketChecks, addFinals, shareRooms, handOk } from '../app/engine/plan.js';
@@ -3095,7 +3096,8 @@ test('archive captures carry no question text', () => {
 
 const { captureReport, captureProblems, replacedMissing } = await import('../tools/archive.mjs');
 
-const { archiveUrl, alertBody } = await import('../worker/worker.js');
+const workerExports = await import('../worker/worker.js');
+const { archiveUrl, alertBody } = workerExports;
 
 test('the Finished alert\'s archive link is a pre-filled issue, with ARCHIVE_REPO set', () => {
   const t = { slug: 'socal-penn-bowl', name: 'SoCal Penn Bowl (UCSD)', started: Date.UTC(2026, 9, 24, 15) };
@@ -3133,6 +3135,94 @@ test('alert messages: links are buttons, a slug is text, a long URL a Markdown l
   const l = alertBody({ kind: 'finished', name: 'X', status: 'Finished', link: page, buttons: [{ label: 'Archive it', url: long }] });
   assert.equal(l.components[0].components.length, 1);
   assert.ok(l.embeds[0].description.endsWith('[Archive it](' + long.replace('(y)', '%28y%29') + ')'), l.embeds[0].description);
+});
+
+test('the Discord board: phases oldest first, sims apart, never-started left out', () => {
+  const { boardBody } = workerExports;
+  const env = { PAGES_URL: 'https://qbsuite.github.io/qb-td/app' };
+  const H = 3600 * 1000;
+  const now = Date.UTC(2026, 11, 6, 18);
+  const rows = [
+    { slug: 'winter-open-yale', name: 'Winter Open @ Yale', created: now - 30 * H, started: now - 5 * H, published: 1, current_round: 4, games: 18, set_name: 'Winter Open 2027', site: 'Yale' },
+    { slug: 'asdf-1', name: 'asdf', created: now - 9 * 24 * H, started: null, published: 0, current_round: 1, games: 0 },
+    { slug: 'fall-novice', name: 'Fall *Novice*', created: now - 2 * H, started: null, published: 0, current_round: 1, games: 0 },
+    { slug: 'acf-fall-uiuc', name: 'ACF Fall', created: now - 6 * 24 * H, started: now - 5 * 24 * H, published: 1, current_round: 9, games: 40 },
+    { slug: 'qbtd-sim-1206', name: 'Sim', created: now - 3 * H, started: now - 2 * H, published: 1, current_round: 2, games: 6 },
+    { slug: 'early-open', name: 'Early Open', created: now - 50 * H, started: now - 10 * H, published: 1, current_round: 6, games: 30 },
+  ];
+  const { body: b, phases } = boardBody(env, rows, now);
+  assert.deepEqual(b.embeds.map((e) => e.title), ['Setting up (1)', 'Running (2)', 'Finished (last 14 days) (1)', 'Sims (1)']);
+  const [setup, running, finished, sims] = b.embeds.map((e) => e.description.split('\n'));
+  assert.match(setup[0], /\*\*Fall \\\*Novice\\\*\*\* `fall-novice` · setup closes <t:\d+:R>$/);
+  // oldest first: Early Open started before Yale
+  assert.match(running[0], /\[Early Open\]\(https:\/\/qbsuite\.github\.io\/qb-td\/app\/t\.html\?t=early-open\)/);
+  // a running line says when it closes, not its games: those don't repost the board
+  assert.match(running[1], / · Winter Open 2027: Yale · closes <t:\d+:R>$/);
+  assert.match(finished[0], /ACF Fall.* · 40 games$/);
+  assert.match(sims[0], /Sim.* · running · closes/);
+  // the first board marks nothing, and says nothing above itself
+  assert.ok(!b.content && !JSON.stringify(b).includes('▶'));
+  assert.deepEqual(b.allowed_mentions, { parse: [] });
+  assert.equal(phases['acf-fall-uiuc'], 'finished');
+  assert.equal(phases['asdf-1'], undefined);
+  // a long list keeps the newest and says how many went
+  const many = Array.from({ length: 400 }, (_, i) => ({ slug: 'old-' + i, name: 'Old tournament number ' + i, created: now - 13 * 24 * H, started: now - 12 * 24 * H + i, published: 1, current_round: 9, games: 20 }));
+  const big = boardBody(env, many, now).body;
+  const fin = big.embeds[2].description;
+  assert.ok(fin.length <= 4096 && big.embeds.reduce((n, e) => n + e.description.length + e.title.length, 0) <= 6000);
+  assert.match(fin, /^\+\d+ older\n/);
+  assert.ok(fin.endsWith('· 20 games') && fin.includes('Old tournament number 399'));
+});
+
+test('set locks: three settings lock both ways; Set is clear opens every site', () => {
+  const { setLocksForTest: setLocks } = workerExports;
+  assert.deepEqual(setLocks('{"lockMirrorBuzz":true}'), { buzz: 'off', statsOpen: 'off' });
+  // a TD never picks No password on a site: the set clears it, or nobody
+  assert.deepEqual(setLocks({ locks: { buzz: 'on', statsOpen: 'on', sheets: 'x' } }), { buzz: 'on', statsOpen: 'off' });
+  assert.deepEqual(setLocks({ locks: { catStats: 'off' }, clear: true }), { catStats: 'off', statsOpen: 'on' });
+});
+
+test('the board: what moved since the last one is said above it and marked on its line', () => {
+  const { boardBody } = workerExports;
+  const env = { PAGES_URL: 'https://p/app' };
+  const H = 3600 * 1000;
+  const now = Date.UTC(2026, 11, 6, 18);
+  const rows = [
+    { slug: 'yale', name: 'Winter @ Yale', created: now - 30 * H, started: now - 5 * H, published: 1, games: 3 },
+    { slug: 'acf', name: 'ACF Fall', created: now - 6 * 24 * H, started: now - 5 * 24 * H, published: 1, games: 40 },
+    { slug: 'new-one', name: 'Spring *Open*', created: now - H, started: null, published: 0, games: 0 },
+    { slug: 'same', name: 'Same', created: now - 40 * H, started: null, published: 0, games: 0 },
+  ];
+  const prev = { yale: 'setup', acf: 'running', same: 'setup' };
+  const { body, phases } = boardBody(env, rows, now, prev);
+  assert.equal(body.content, '**New:** Spring \\*Open\\*\n**Started:** Winter \\@ Yale\n**Finished:** ACF Fall');
+  const [setup, running, finished] = body.embeds.map((e) => e.description.split('\n'));
+  assert.ok(setup.find((l) => l.includes('new-one')).startsWith('**▶** '));
+  assert.ok(!setup.find((l) => l.includes('Same')).includes('▶'), setup);
+  assert.ok(running[0].startsWith('**▶** ') && finished[0].startsWith('**▶** '));
+  assert.deepEqual(phases, { yale: 'running', acf: 'finished', 'new-one': 'setup', same: 'setup' });
+  // nothing moved: nothing said, nothing marked
+  const again = boardBody(env, rows, now, phases).body;
+  assert.ok(!again.content && !JSON.stringify(again).includes('▶'));
+});
+
+test('the board: an Archive link beside a finished tournament, through the Worker', () => {
+  const { boardBody } = workerExports;
+  const now = Date.UTC(2026, 11, 6, 18);
+  const H = 3600 * 1000;
+  const done = { slug: 'acf-fall', name: 'ACF Fall', created: now - 6 * 24 * H, started: now - 5 * 24 * H, published: 1, current_round: 9, games: 40 };
+  const site = { ...done, slug: 'winter-yale', name: 'Winter @ Yale', set_name: 'Winter', site: 'Yale' };
+  const off = { ...done, slug: 'quiet', name: 'Quiet', published: 0 };
+  const env = { PAGES_URL: 'https://p/app', ARCHIVE_REPO: 'qbsuite/qb-td', WORKER_URL: 'https://w.dev/' };
+  let fin = boardBody(env, [done, site, off], now).body.embeds[2].description.split('\n');
+  assert.ok(fin[0].endsWith(' · 40 games · [Archive](https://w.dev/go/archive/acf-fall)'), fin[0]);
+  assert.ok(fin[1].endsWith(' · [Archive](https://w.dev/go/archive/winter-yale)'), fin[1]);
+  assert.ok(fin[2].endsWith(' · 40 games'), fin[2]); // no public page: nothing to archive
+  // a set's sites archive themselves once ARCHIVE_TOKEN is set
+  fin = boardBody({ ...env, ARCHIVE_TOKEN: 't' }, [done, site], now).body.embeds[2].description.split('\n');
+  assert.ok(fin[0].includes('[Archive]') && fin[1].endsWith(' · 40 games · auto-archived'), fin);
+  // no Worker address, no link
+  assert.ok(!boardBody({ ...env, WORKER_URL: '' }, [done], now).body.embeds[2].description.includes('Archive'));
 });
 
 test('archive captures hold the games their state lists, with scoresheets off', () => {
@@ -5269,7 +5359,9 @@ test('setQuestionTable / setBonusLines: one line per question, bonus parts ranke
   const q1 = tossups.find((t) => t.ident === 'q1');
   // History at its current home (packet 1 v2 T2); heard at both sites on two wordings; North's power
   assert.deepEqual([q1.cat, q1.home.pos, q1.heard, q1.powers, q1.gets, q1.dead, q1.wordings], ['History', 2, 2, 1, 1, 1, 2]);
-  assert.equal(q1.avgWord, 11); // on the wording most rooms heard (both heard once: the first group wins)
+  // on one wording only: its current one has no get, so the one most rooms heard (both once: the first group)
+  assert.equal(q1.avgWord, 11);
+  assert.deepEqual(q1.versions, [[[1, 1]], [[1, 2]]]);
   const q2 = tossups.find((t) => t.ident === 'q2');
   assert.deepEqual([q2.cat, q2.heard, q2.gets, q2.negs], ['Science', 2, 2, 1]);
   // North's bonus (the fixture reads it after both of its correct buzzes): 10 on
@@ -5280,6 +5372,16 @@ test('setQuestionTable / setBonusLines: one line per question, bonus parts ranke
   assert.deepEqual(lines.map((l) => [l.name, l.bonuses, l.heard, l.ppb, l.easy, l.mid, l.hard]),
     [['History', 1, 2, 10, 1, 0, 0], ['Science', 1, 1, 30, 1, 0, 0]]);
   assert.deepEqual(setBonusLines(bonuses, 'Science').map((l) => [l.name, l.dist]), [['Physics', [0, 0, 0, 1]]]);
+});
+
+test('setSlotPlays: the plays by spot — packet, version, kind and number — each site\'s on the version it read', () => {
+  const slots = setSlotPlays([SITE_A, SITE_B]);
+  const keys = [...slots.keys()].sort();
+  // North read packet 1 v1, South packet 1 v2: their spots never mix
+  assert.ok(keys.length && keys.every((k) => /^1:[12]:[tb]:\d+$/.test(k)), keys);
+  assert.ok(keys.some((k) => k.startsWith('1:1:')) && keys.some((k) => k.startsWith('1:2:')), keys);
+  const one = slots.get(keys.find((k) => k.startsWith('1:1:t:')));
+  assert.ok(one.heard >= 1 && one.buzzes.every((b) => /^North/.test(b.room)), one);
 });
 
 test('setQuestionPlays: a version nobody matched stands alone', () => {
@@ -5335,6 +5437,129 @@ test('matchPacket: unchanged, reworded, reordered, new and dropped in one re-upl
   assert.equal(v1.ledger.questions[1].revs.length, 1);
 });
 
+// a question rewritten from scratch: nothing of its phrasing is left
+const REWRITE = (n, answer, category) => ({ question: `Completely new wording ${body(n + 500, 0, 30)}. For 10 points, name this thing.`,
+  answer: `<b><u>${answer}</u></b>`, category });
+const ON = (q, answer, category) => ({ ...q, answer: `<b><u>${answer}</u></b>`, category });
+
+test('matchPacket: a question rewritten from scratch in its packet is the same question when its answerline and category are', () => {
+  const v1 = matchPacket(null, 3, pkt([ON(TU(1), 'Italy', 'Geography'), ON(TU(2), 'Rome', 'History')]));
+  const v2 = matchPacket(v1.ledger, 3, pkt([REWRITE(1, 'Italy', 'Geography'), ON(TU(2), 'Rome', 'History')]));
+  assert.equal(v2.q.t[0][0], v1.q.t[0][0], 'the same question');
+  assert.equal(v2.q.t[0][1], 2, 'a new wording of it');
+  assert.ok(v2.report[0].edited && !v2.report[0].isNew);
+});
+
+test('matchPacket: the answerline alone never makes two questions one ("Italy" in another category, or another packet)', () => {
+  const v1 = matchPacket(null, 3, pkt([ON(TU(1), 'Italy', 'Geography'), ON(TU(2), 'Rome', 'History')]));
+  // rewritten, same answer, another category: a different question
+  const cat = matchPacket(v1.ledger, 3, pkt([REWRITE(1, 'Italy', 'History'), ON(TU(2), 'Rome', 'History')]));
+  assert.ok(cat.report[0].isNew, 'another category: new');
+  // another packet's "Italy" (Geography too), worded its own way: a different question
+  const other = matchPacket(v1.ledger, 5, pkt([REWRITE(7, 'Italy', 'Geography')]));
+  assert.ok(other.report[0].isNew, 'another packet: new');
+  // still, a reworded question that moved packets keeps its id on its phrasing
+  const moved = matchPacket(v1.ledger, 5, pkt([ON(TU(1, 'and its servants '), 'Italy', 'Geography')]));
+  assert.equal(moved.q.t[0][0], v1.q.t[0][0]);
+});
+
+test('matchPacket: two rewrites with one answerline in one packet keep their own places', () => {
+  const v1 = matchPacket(null, 3, pkt([ON(TU(1), 'Italy', 'Geography'), ON(TU(2), 'Italy', 'Geography')]));
+  const v2 = matchPacket(v1.ledger, 3, pkt([REWRITE(1, 'Italy', 'Geography'), REWRITE(2, 'Italy', 'Geography')]));
+  assert.deepEqual(v2.q.t.map((e) => e[0]), v1.q.t.map((e) => e[0]));
+});
+
+test('matchPacket: a bonus with one part swapped and the rest rewritten is the same bonus in its packet; one answer alone is not', () => {
+  const b = (n, answers, category) => ({ leadin: `Leadin ${body(n, 0, 10)}.`, parts: [body(n, 10, 18), body(n, 18, 26), body(n, 26, 34)], answers, category });
+  const v1 = matchPacket(null, 3, pkt([], [b(1, ['Mercury', 'Venus', 'Mars'], 'Science'), b(2, ['Kant', 'Hegel', 'Fichte'], 'Philosophy')]));
+  // rewritten from scratch, the third part swapped for another planet
+  const v2 = matchPacket(v1.ledger, 3, pkt([], [b(51, ['Mercury', 'Venus', 'Jupiter'], 'Science'), b(2, ['Kant', 'Hegel', 'Fichte'], 'Philosophy')]));
+  assert.equal(v2.q.b[0][0], v1.q.b[0][0], '2 of 3 answers and its category: the same bonus');
+  const r2 = v2.report.find((r) => r.kind === 'b' && r.pos === 1);
+  assert.ok(r2.rewritten, 'joined on its answers and category alone: rewritten');
+  assert.deepEqual(r2.parts, ['leadin', 'part 1', 'part 2', 'part 3']);
+  // one part swapped, the rest kept: only that part is named
+  const kept = b(1, ['Mercury', 'Venus', 'Jupiter'], 'Science');
+  kept.parts[2] = body(77, 0, 8);
+  const v4 = matchPacket(v1.ledger, 3, pkt([], [kept, b(2, ['Kant', 'Hegel', 'Fichte'], 'Philosophy')]));
+  const r4 = v4.report.find((r) => r.kind === 'b' && r.pos === 1);
+  assert.deepEqual([r4.id, !!r4.rewritten, r4.parts], [v1.q.b[0][0], false, ['part 3']]);
+  // only one answer left: a different bonus
+  const v3 = matchPacket(v1.ledger, 3, pkt([], [b(52, ['Mercury', 'Saturn', 'Jupiter'], 'Science'), b(2, ['Kant', 'Hegel', 'Fichte'], 'Philosophy')]));
+  assert.ok(v3.report.find((r) => r.kind === 'b' && r.pos === 1).isNew);
+});
+
+test('matchPacket: moved means out of order — a swap moves both, an insertion moves none; a leading article is not the answer; reordered parts', () => {
+  const v1 = matchPacket(null, 2, pkt([TU(1), TU(2), TU(3), TU(4), TU(5)], [BN(1)]));
+  const moved = (m) => m.report.filter((r) => r.kind === 't' && r.moved).map((r) => r.pos);
+  // T2 and T4 trade places
+  assert.deepEqual(moved(matchPacket(v1.ledger, 2, pkt([TU(1), TU(4), TU(3), TU(2), TU(5)], [BN(1)]))), [2, 4]);
+  // a new tossup at the top pushes the rest down: nothing moved
+  const ins = matchPacket(v1.ledger, 2, pkt([TU(9), TU(1), TU(2), TU(3), TU(4), TU(5)], [BN(1)]));
+  assert.deepEqual([moved(ins), ins.report[0].isNew], [[], true]);
+  // "the X" is X: rewritten from scratch, still the same question
+  const art = { question: 'Nothing of the old wording is left here at all. For 10 points, name this.', answer: 'the <b><u>Author 3</u></b>' };
+  assert.equal(matchPacket(v1.ledger, 2, pkt([TU(1), TU(2), art, TU(4), TU(5)], [BN(1)])).q.t[2][0], v1.q.t[2][0]);
+  // a bonus's parts in another order
+  const b = BN(1);
+  const re = { ...b, parts: [b.parts[2], b.parts[0], b.parts[1]], answers: [b.answers[2], b.answers[0], b.answers[1]] };
+  assert.deepEqual(matchPacket(v1.ledger, 2, pkt([TU(1), TU(2), TU(3), TU(4), TU(5)], [re])).report.find((r) => r.kind === 'b').parts, ['parts reordered']);
+});
+
+test('matchPacket: a new question with the answer of one that left the set is flagged as maybe that one', () => {
+  const v1 = matchPacket(null, 4, pkt([{ ...TU(1), category: 'Philosophy' }, TU(2)]));
+  // rewritten from scratch and moved to another category: new, but maybe the old one
+  const re = { question: 'Nothing of the old wording is left here at all. For 10 points, name this.', answer: TU(1).answer, category: 'History' };
+  const m = matchPacket(v1.ledger, 4, pkt([re, TU(2)]));
+  assert.deepEqual([m.report[0].isNew, m.report[0].maybe], [true, v1.q.t[0][0]]);
+  // while the old one still sits in a packet, no maybe
+  const other = matchPacket(v1.ledger, 6, pkt([re]));
+  assert.equal(other.report[0].maybe, undefined);
+});
+
+test('setChanges: each current packet against its previous version — reworded, moved (swap, from another packet), new, maybe, left the set', () => {
+  const T5 = { ...TU(5), category: 'Literature' };
+  const p1 = matchPacket(null, 1, pkt([TU(1), TU(2), TU(3), TU(4), T5]));
+  const p2 = matchPacket(p1.ledger, 2, pkt([TU(6), TU(7)]));
+  // packet 1 again: T2 reworded, T3 and T4 swapped, T5 replaced by packet 2's T6, a new T6
+  const v2 = matchPacket(p2.ledger, 1, pkt([TU(1), TU(2, 'and its servants '), TU(4), TU(3), TU(6), TU(9)]));
+  // packet 2 again without T6 (it went to packet 1)
+  const p2b = matchPacket(v2.ledger, 2, pkt([TU(7)]));
+  const cats = { packets: { 1: { 1: { q: p1.q }, 2: { q: v2.q } }, 2: { 1: { q: p2.q }, 2: { q: p2b.q } } } };
+  const rows = [{ packet: 1, version: 1, retired: 1 }, { packet: 1, version: 2, retired: 0 }, { packet: 2, version: 1, retired: 1 }, { packet: 2, version: 2, retired: 0 }];
+  const c = setChanges(rows, cats, p2b.ledger);
+  const one = c.packets.find((x) => x.p === 1);
+  assert.deepEqual(one.t.map((x) => x.status), ['same', 'reworded', 'moved', 'moved', 'moved', 'new']);
+  assert.deepEqual([one.t[2].from, one.t[3].from, one.t[4].from], [[1, 4], [1, 3], [2, 1]]);
+  assert.equal(one.t[0].label, 'Author 1');
+  // packet 1's T5 is in no packet now: it left the set
+  assert.deepEqual(c.left.map((x) => [x.label, x.from]), [['Author 5 (Literature)', [1, 5]]]);
+  // a new question with the answer of the one that left: maybe that one
+  const re = { question: 'Nothing of the old wording is left here at all. For 10 points, name this.', answer: TU(5).answer, category: 'History' };
+  const v3 = matchPacket(p2b.ledger, 1, pkt([TU(1), TU(2, 'and its servants '), TU(4), TU(3), TU(6), re]));
+  const cats3 = { packets: { ...cats.packets, 1: { ...cats.packets[1], 3: { q: v3.q } } } };
+  const c3 = setChanges([...rows.map((r) => (r.packet === 1 ? { ...r, retired: 1 } : r)), { packet: 1, version: 3, retired: 0 }], cats3, v3.ledger);
+  const six = c3.packets.find((x) => x.p === 1).t[5];
+  assert.deepEqual([six.status, six.maybe && six.maybe.label], ['new', 'Author 5 (Literature)']);
+});
+
+test('setVersions / rowsAsOf: v1 is each packet\'s first upload, then one version per upload; a version\'s rows are the set as it stood', () => {
+  const rows = [{ packet: 1, version: 1, created: 10 }, { packet: 2, version: 1, created: 11 }, { packet: 1, version: 2, created: 20 },
+    { packet: 3, version: 1, created: 25 }, { packet: 2, version: 2, created: 30 }];
+  assert.deepEqual(setVersions(rows).map((v) => [v.n, v.packets]), [[1, [1, 2]], [2, [1]], [3, [3]], [4, [2]]]);
+  const at = (t) => rowsAsOf(rows, t).filter((r) => !r.retired).map((r) => r.packet + 'v' + r.version).join();
+  assert.equal(at(11), '1v1,2v1');
+  assert.equal(at(20), '2v1,1v2');
+  assert.equal(at(30), '1v2,3v1,2v2');
+});
+
+test('packetQuestions: a question\'s category comes from the set\'s category map entry first, then its own field', () => {
+  const q = packetQuestions({ tossups: [{ question: 'a b c', answer: 'x', category: 'Science' }, { question: 'd e f', answer: 'y' }], bonuses: [] },
+    { t: [{ c: 'History', s: 'European' }, { u: 'Weird tag' }], b: [] });
+  assert.deepEqual(q.t.map((x) => x.cat), ['history', 'weird tag']);
+  assert.deepEqual(packetQuestions({ tossups: [{ question: 'a b', answer: 'x', category: 'Science' }] }).t.map((x) => x.cat), ['science']);
+});
+
 test('matchPacket: a question keeps its id when it moves to another packet, in either upload order', () => {
   const p1 = matchPacket(null, 1, pkt([TU(1), TU(2)]));
   const p2 = matchPacket(p1.ledger, 2, pkt([TU(3), TU(4)]));
@@ -5364,23 +5589,26 @@ test('matchPacket: wording is what MODAQ indexes — markup and answerlines are 
   assert.deepEqual(matchPacket(m.ledger, 1, pkt([TU(1)])).q.t, [[1, 1]]);
 });
 
-test('matchPacket: same answer but a rewritten question is a new question; back-fills leave places alone', () => {
+test('matchPacket: same answer, rewritten: the same question in its own packet, a new one in another; back-fills leave places alone', () => {
   const v1 = matchPacket(null, 1, pkt([TU(1)]));
   const rewritten = { question: 'A wholly different set of clues about something else entirely, with nothing shared. For 10 points, who?', answer: TU(1).answer };
-  const m = matchPacket(v1.ledger, 1, pkt([rewritten]));
+  // rewritten in its own packet: the same question, a new wording
+  assert.deepEqual(matchPacket(v1.ledger, 1, pkt([rewritten])).q.t, [[1, 2]]);
+  // the same rewrite in another packet: the answerline alone makes no match
+  const m = matchPacket(v1.ledger, 2, pkt([rewritten]));
   assert.deepEqual([m.q.t, m.report[0].isNew], [[[2, 1]], true]);
   // two tossups on one subject share words, not phrasing: never one question
   const sibling = { question: `This author ${body(7, 0, 30)}. For 10 points, name this writer ${body(1, 30, 34)}.`, answer: 'Someone Else' };
   assert.equal(matchPacket(v1.ledger, 2, pkt([sibling])).report[0].isNew, true);
   const back = matchPacket(m.ledger, 1, pkt([TU(1)]), false);
   assert.deepEqual(back.q.t, [[1, 1]]);
-  assert.deepEqual([back.ledger.questions[1].at, back.ledger.questions[2].at, back.dropped], [null, [1, 1], []]);
+  assert.deepEqual([back.ledger.questions[1].at, back.ledger.questions[2].at, back.dropped], [[1, 1], [2, 1], []]);
 });
 
 test('assignQuestion: the editor overrides a match, and the ledger follows', () => {
-  const p1 = matchPacket(null, 1, pkt([TU(1), TU(2)]));
-  // a rewrite the matcher could not recognize came in as a new question 3...
-  const rewritten = { question: `Entirely ${body(5, 0, 30)}. For 10 points, name this writer ${body(1, 30, 34)}.`, answer: TU(1).answer };
+  const p1 = matchPacket(null, 1, pkt([{ ...TU(1), category: 'Literature' }, TU(2)]));
+  // a rewrite the matcher could not recognize (its category changed too) came in as a new question 3...
+  const rewritten = { question: `Entirely ${body(5, 0, 30)}. For 10 points, name this writer ${body(1, 30, 34)}.`, answer: TU(1).answer, category: 'History' };
   const v2 = matchPacket(p1.ledger, 1, pkt([rewritten, TU(2)]));
   assert.deepEqual(v2.q.t, [[3, 1], [2, 1]]);
   // ...and the editor says T1 is question 1 after all

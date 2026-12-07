@@ -10,7 +10,10 @@
 //   cd worker && npx wrangler dev --local --port 8799 --test-scheduled
 // then: node tests/e2e_alerts.js
 // QBTD_HOOK_PORT=<port> puts the sink on another port (the two URLs in
-// .dev.vars name the same one).
+// .dev.vars name the same one). Run it a second time against a Worker that
+// also has ARCHIVE_TOKEN=e2e-archive and GITHUB_API_BASE=
+// http://127.0.0.1:8798/gh, with QBTD_AUTO_ARCHIVE=1: the wrap-up then
+// opens the archive issue itself for a set's site, and only for one.
 //
 // The sink plays Discord's side of a webhook: a POST creates a message
 // and answers its id, and a PATCH or DELETE on that id edits or removes
@@ -32,6 +35,16 @@ const HOOK_PORT = Number(process.env.QBTD_HOOK_PORT || 8798);
 
 const channel = new Map();   // message id -> its current body
 const log = [];              // every call the Worker made: { method, id, body }
+// The board (worker.js "The board") shares the channel; its traffic is
+// kept apart from the alerts'. Each change posts a new board and deletes
+// the one before.
+const issues = [];           // archive issues the Worker opened
+const AUTO = process.env.QBTD_AUTO_ARCHIVE === '1';
+const board = new Map();
+let lastBoard = null;          // the board as last posted or edited
+const boardLog = [];
+const isBoard = (body) => Boolean(body && Array.isArray(body.embeds) && body.embeds.length === 4
+  && /^Setting up \(/.test(body.embeds[0].title || ''));
 let nextId = 100000;
 const sink = createServer((req, res) => {
   let raw = '';
@@ -40,8 +53,35 @@ const sink = createServer((req, res) => {
     let body = null;
     try { body = raw ? JSON.parse(raw) : null; } catch (e) { body = { unparsed: raw }; }
     if (req.url === '/cf/graphql') { cloudflare(req, res, body); return; }
+    // GitHub's issues API, for auto-archiving (ARCHIVE_TOKEN)
+    if (req.method === 'POST' && /^\/gh\/repos\/[\w.-]+\/[\w.-]+\/issues$/.test(req.url)) {
+      issues.push({ url: req.url, auth: req.headers.authorization, body });
+      res.writeHead(201, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ html_url: 'https://github.com' + req.url.slice(10) + '/' + issues.length }));
+      return;
+    }
     const m = /^\/hook(?:\/messages\/(\d+))?(?:\?.*)?$/.exec(req.url);
     const id = m && m[1];
+    // (a DELETE of a message the channel never had: a board from an earlier run)
+    if (m && (board.has(id) || isBoard(body) || (req.method === 'DELETE' && id && !channel.has(id)))) {
+      boardLog.push({ method: req.method, id: id || null });
+      if (req.method === 'DELETE') {
+        board.delete(id);
+        res.writeHead(204).end();
+      } else if (id && !board.has(id)) {
+        res.writeHead(404).end();
+      } else if (req.method === 'POST') {
+        const made = String(nextId++);
+        board.set(made, body);
+        lastBoard = made;
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: made }));
+      } else {
+        board.set(id, body);
+        lastBoard = id;
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id }));
+      }
+      return;
+    }
     log.push({ method: req.method, id: id || null, body, url: req.url });
     if (!m) { res.writeHead(404).end(); return; }
     if (req.method === 'POST' && !id) {
@@ -168,6 +208,10 @@ ok('then a button to the public page',
 ok('the post asked for the message back, and to keep its buttons',
   log[0].url.includes('wait=true') && log[0].url.includes('with_components=true'), log[0].url);
 ok('the message id is remembered', await until(() => msgOf(tid) === created), msgOf(tid));
+const boardNow = () => board.get(lastBoard) || { embeds: [] };
+const boardSection = (i) => String((boardNow().embeds[i] || {}).description || '');
+ok('the board is posted beside it, the tournament under Setting up',
+  await until(() => board.size === 1 && boardSection(0).includes('Alert E2E')), boardLog);
 
 /* ----- rooms ----- */
 
@@ -193,6 +237,10 @@ ok('it says the tournament started',
 ok('with the public page button under it',
   buttonUrls(startedMsg)[0].endsWith('/t.html?t=' + slug), channel.get(startedMsg));
 ok('the new message id is remembered', await until(() => msgOf(tid) === startedMsg), msgOf(tid));
+ok('the board is posted again, the old one deleted: the tournament under Running',
+  await until(() => board.size === 1 && boardSection(1).includes('Alert E2E') && !boardSection(0).includes('Alert E2E')), boardLog);
+ok('above it, what changed; on its line, a mark', /^\*\*Started:\*\* Alert E2E$/m.test(boardNow().content || '')
+  && boardSection(1).split('\n').find((l) => l.includes('Alert E2E')).startsWith('**▶** '), [boardNow().content, boardSection(1)]);
 r = await call(A + '/start', { method: 'POST' });
 ok('a second start is refused and does not alert', r.status === 409 && (await quiet()), [r.status, log.length]);
 
@@ -213,8 +261,11 @@ ok('uploads do not alert', await quiet(), log.length);
 
 /* ----- the wrap-up ----- */
 
+// games coming in are not news to the board either
+const boardCalls = boardLog.length;
 await hourly();
 ok('a running tournament is not wrapped up', await quiet(), titles());
+ok('an hour with no tournament moving leaves the board alone', boardLog.length === boardCalls, boardLog);
 
 // its 72 hours ran out an hour ago
 d1exec(`UPDATE tournaments SET started = ${Date.now() - 3 * DAY - 3600 * 1000} WHERE id = ${tid}`);
@@ -224,11 +275,14 @@ ok('and it is again the only one', await until(() => channel.size === 1 && !chan
 const done = [...channel.keys()][0];
 ok('it says the tournament finished',
   embed(done).title === 'Alert E2E' && status(done) === 'Status: Finished', titles());
+ok('the board moves it to Finished, and says so', await until(() => boardSection(2).includes('Alert E2E') && boardSection(2).includes('2 games')
+  && /\*\*Finished:\*\* Alert E2E/.test(boardNow().content || '')), boardNow());
 ok('it counts rooms, games and rounds',
   embed(done).description.includes('2 rooms, 2 games, 1 round'), embed(done).description);
 ok('it says how to archive it',
   embed(done).description.includes('node tools/archive.mjs add ' + slug)
     || buttonUrls(done).some((u) => u.includes(encodeURIComponent('slug: ' + slug))), channel.get(done));
+ok('a tournament outside a set is never archived without a person', issues.length === 0, issues);
 ok('the tournament is marked wrapped',
   d1row(`SELECT wrapped FROM tournaments WHERE id = ${tid}`).wrapped === 1);
 await hourly();
@@ -264,6 +318,42 @@ d1exec(`UPDATE tournaments SET created = ${Date.now() - 40 * DAY}, started = ${D
 await hourly();
 ok('a tournament closed weeks ago is not summarized',
   (await quiet()) && titles().includes('Old E2E / Status: Started'), titles());
+
+/* ----- a set's site: archived without asking, once ARCHIVE_TOKEN is set ----- */
+
+{
+  const sr = await call('/api/sets', { method: 'POST', json: { name: 'Alert Set', slug: 'alert-set-' + Math.random().toString(36).slice(2, 8) } });
+  const SS = '/s/' + sr.body.admin_secret;
+  const inv = await call(`${SS}/mirrors`, { method: 'POST', json: { name: 'Elm Hall', host: 'Elm Hall' } });
+  const started = await call('/i/' + inv.body.invite, { method: 'POST', json: {} });
+  ok('a set\'s site starts', started.status === 200 && started.body.name === 'Alert Set @ Elm Hall', started.body);
+  const SA = '/a/' + started.body.admin_secret;
+  const room = (await call(SA + '/buckets', { method: 'POST', json: { room_name: 'Room 1' } })).body.secret;
+  await call(SA + '/start', { method: 'POST' });
+  await call(`/b/${room}/upload?round=1&name=Round_1_Alpha_Beta.qbj`, { method: 'POST', body: MATCH });
+  d1exec(`UPDATE tournaments SET started = ${Date.now() - 3 * DAY - 3600 * 1000} WHERE id = ${started.body.id}`);
+  const had = issues.length;
+  await hourly();
+  const siteMsg = () => [...channel.keys()].find((id) => embed(id).title === 'Alert Set @ Elm Hall' && /Finished/.test(status(id)));
+  await until(() => siteMsg());
+  if (AUTO) {
+    ok('the wrap-up opens the site\'s archive issue itself', issues.length === had + 1
+      && issues[issues.length - 1].auth === 'Bearer e2e-archive' && issues[issues.length - 1].body.title === 'Archive Alert Set @ Elm Hall'
+      && issues[issues.length - 1].body.body.split('\n').slice(2, 5).join('|') === 'host: Elm Hall|set: Alert Set|site: Elm Hall', issues);
+    ok('and its alert says so, linking to it', status(siteMsg()) === 'Status: Finished, archiving'
+      && buttonUrls(siteMsg()).some((u) => u.endsWith('/issues/' + issues.length)), channel.get(siteMsg()));
+    ok('the board says it is archived', await until(() => /Alert Set \\@ Elm Hall.* · auto-archived/.test(boardSection(2))), boardSection(2));
+  } else {
+    ok('without ARCHIVE_TOKEN a set\'s site gets the Archive it button', issues.length === had
+      && buttonUrls(siteMsg()).some((u) => u.includes(encodeURIComponent('set: Alert Set'))), channel.get(siteMsg()));
+    ok('and an Archive link on the board', await until(() => /Alert Set \\@ Elm Hall.*\[Archive\]\([^)]*\/go\/archive\//.test(boardSection(2))), boardSection(2));
+    const go = await fetch(`${BASE}/go/archive/${started.body.slug}`, { redirect: 'manual' });
+    const to = go.headers.get('location') || '';
+    ok('which goes on to the pre-filled issue', go.status === 302 && to.startsWith('https://github.com/qbsuite/qb-td/issues/new?')
+      && new URL(to).searchParams.get('body').includes('site: Elm Hall'), [go.status, to.slice(0, 80)]);
+    ok('a tournament without a public page has no such link', (await fetch(`${BASE}/go/archive/no-such-slug`, { redirect: 'manual' })).status === 404);
+  }
+}
 
 /* ----- the Monday usage digest ----- */
 

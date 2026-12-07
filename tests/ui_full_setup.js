@@ -834,33 +834,18 @@ await runSection('INVITE', async () => {
 
   await goto(withLocal(`${PAGES}/index.html?i=${inv.invite}`));
   await waitJs(`!!document.querySelector('#invstart')`, 'the invite page');
-  ok('INV-01 invite: says whose mirror it is', (await text('#view h2')) === 'Mirror of Suite Set', await text('#view h2'));
-  ok('INV-01 invite: the mirror\'s name, host and date', (await text('#view .card > div')) === 'Suite Mirror Host University 2026-11-07',
-    await text('#view .card > div'));
+  ok('INV-01 invite: says whose set it is', (await text('#view h2')) === 'Suite Set', await text('#view h2'));
   {
-    const t = await text('#view');
-    ok('INV-01 invite: the packet count and what comes with it', t.includes('2 packets, the set’s backup questions and the reader’s game format come with it'), t);
-    ok('INV-01 invite: explains the week of setup, the 72 hours, and that it works once',
-      t.includes('Creating the tournament gives you a week to set it up.') && t.includes('The 72-hour clock only starts when you press Start tournament')
-        && t.includes('This invite can be used once.'), t);
+    // the summary: label, then value (worker.js getInvite)
+    const rows = await js(`[...document.querySelectorAll('.invlist li')].map((li) => [li.children[0].textContent, li.textContent.slice(li.children[0].textContent.length).trim()])`);
+    ok('INV-01 invite: the tournament it makes, the site, its date, the packet count and the set\'s MODAQ settings', JSON.stringify(rows) === JSON.stringify([
+      ['Tournament', 'Suite Mirror'], ['Site', 'Host University'], ['Date', 'Nov 7, 2026'], ['Packets', '2 packets'], ['MODAQ settings', 'ACF (no powers)']]), rows);
+    ok('INV-01 invite: the set\'s MODAQ settings carry its lock', await js(`!!document.querySelector('.invlist li:last-child .locknote svg')`));
   }
-  ok('INV-01 invite: Name and URL name come filled in', (await js(`document.querySelector('#invname').value`)) === 'Suite Mirror'
-    && (await js(`document.querySelector('#invslug').value`)) === invRow.slug, invRow.slug);
-
-  // INV-02: a bad or taken URL name, then the real start
-  const tryStart = async (slug, want, label) => {
-    await fill('#invslug', slug);
-    await clearMsg();
-    await click('#invstart');
-    await check(`INV-02 invite: ${label} says "${want}" in red`, () => sayIs(want, true, label));
-    await check(`INV-02 invite: after ${label} the button works again and the invite is still unused`, async () =>
-      (await js(`(() => { const b = document.querySelector('#invstart'); return !b.disabled && b.textContent.trim() === 'Create tournament'; })()`))
-        && (await call('/i/' + inv.invite)).body.started === null);
-  };
-  await tryStart('x', 'URL name must be 3-40 characters: a-z, 0-9, hyphens', 'a bad URL name');
-  await tryStart(T1.slug, 'that URL name is already taken', 'a taken URL name');
-  await fill('#invslug', invRow.slug);
-  await fill('#invname', 'Suite Mirror Open');
+  // INV-02: the TD names nothing; a URL name already taken moves on to -2
+  ok('INV-01 invite: no Name or URL name to fill in', !(await js(`!!document.querySelector('#invname, #invslug')`)));
+  const squat = await call('/api/tournaments', { method: 'POST', json: { name: 'Squatter', slug: invRow.slug } });
+  if (squat.status !== 200) throw new Error('squatter: ' + JSON.stringify(squat.body));
   const before = await js(`JSON.parse(localStorage.getItem('qbtdAdminLinks') || '[]').length`);
   const h = hold((r) => r.method === 'POST' && r.url === `${BASE}/i/${inv.invite}`);
   await click('#invstart');
@@ -871,7 +856,8 @@ await runSection('INVITE', async () => {
   await waitJs(`!document.querySelector('#linkmodal').hidden`, 'the Save this link modal');
   const link = await text('#modallink');
   const secret = (/[?&]a=([a-z0-9]+)/.exec(link) || [])[1];
-  MIRROR = { name: 'Suite Mirror Open', slug: invRow.slug, secret, A: '/a/' + secret };
+  MIRROR = { name: 'Suite Mirror', slug: invRow.slug + '-2', secret, A: '/a/' + secret };
+  ok('INV-02 invite: the URL name moved on past the taken one', (await detail(MIRROR)).tournament.slug === invRow.slug + '-2');
   ok('INV-01 invite: the Save this link modal shows the new admin link', !!secret && link === `${PAGES}/index.html?a=${secret}`, link);
   {
     const md = await detail(MIRROR);
@@ -880,7 +866,7 @@ await runSection('INVITE', async () => {
   }
   ok('INV-01 invite: the mirror joins this device\'s list', await js(`(() => {
     const l = JSON.parse(localStorage.getItem('qbtdAdminLinks') || '[]');
-    return l.length === ${before + 1} && l[0].secret === ${q(secret)} && l[0].name === 'Suite Mirror Open'; })()`));
+    return l.length === ${before + 1} && l[0].secret === ${q(secret)} && l[0].name === 'Suite Mirror'; })()`));
   {
     const nav = once((m) => m.sessionId === sessionId && m.method === 'Page.loadEventFired', 20000, 'the mirror to open');
     await click('#modalok');
@@ -901,13 +887,16 @@ await runSection('INVITE', async () => {
     return rows.length === 1 && rows[0].textContent.includes('(set backups.json, from the set)') && !rows[0].querySelector('[data-tbremove]'); })()`));
   ok('INV-01 mirror: and the set\'s game format', (await stepDetail('modaq')) === 'ACF (no powers)', await stepDetail('modaq'));
   // PK-09 / PK-12 on a mirror: no grips, and an empty round has nothing to drop
-  ok('PK-09 mirror: a mirror\'s packets have no drag grip', !(await exists('.pktable [data-move]')));
+  // a set's site moves its packets as any tournament does, and has the
+  // set's packets as chips to drop anywhere
+  ok('PK-09 mirror: a mirror\'s packets drag between rounds, and the set\'s packets are chips', (await exists('.pktable [data-move]'))
+    && JSON.stringify(await js(`[...document.querySelectorAll('[data-lib]')].map((c) => c.textContent.trim())`)) === JSON.stringify(['Packet 1', 'Packet 2']));
   await click('#addslot');
   await waitJs(`document.querySelectorAll('.pktable tr[data-round]').length === 3`, 'a third round');
-  ok('PK-12 mirror: an empty round says only "No packet yet", with only the upload icon', await js(`(() => {
+  ok('PK-12 mirror: an empty round says "No packet yet · drop one here" (a set packet can go there), with no icons (the set uploads packets)', await js(`(() => {
     const tr = document.querySelector('.pktable tr[data-round="3"]');
-    return tr.querySelector('.pkfile').textContent.replace(/\\s+/g, ' ').trim() === 'No packet yet'
-      && !tr.querySelector('[data-preview]') && !tr.querySelector('a[download]') && tr.querySelector('[data-pickround="3"]').title === 'Upload'; })()`));
+    return tr.querySelector('.pkfile').textContent.replace(/\\s+/g, ' ').trim() === 'No packet yet · drop one here'
+      && !tr.querySelector('[data-preview]') && !tr.querySelector('a[download]') && !tr.querySelector('[data-pickround]'); })()`));
   // PK-11 on a mirror: a set packet downloads under its own name
   {
     const got = await download('.pktable tr[data-round="1"] a[download]');
@@ -949,7 +938,7 @@ await runSection('INVITE', async () => {
   await check('INV-02 invite: a revoked invite says the same', () => sayIs('This invite link is not valid (it may have been revoked)', true));
   const oldSet = await makeSet('Old Set');
   const inv3 = await makeInvite(oldSet, 'Late Mirror');
-  d1(`UPDATE sets SET created = created - ${366 * DAY} WHERE id = ${oldSet.id}`);
+  d1(`UPDATE sets SET created = created - ${2 * 366 * DAY} WHERE id = ${oldSet.id}`);
   await goto(withLocal(`${PAGES}/index.html?i=${inv3.invite}`));
   await check('INV-02 invite: a closed set says "This set has closed"', () => sayIs('This set has closed', true));
   ok('INV-02 invite: with an All tournaments link (closed set)', await allLink());
@@ -960,41 +949,32 @@ await runSection('INVITE', async () => {
 let setRound2Name = 'Set Round 2.json';
 await runSection('MIRROR ROUNDS', async () => {
   await openHub(MIRROR, 'packets');
-  const reads = () => js(`(() => { const d = [...document.querySelectorAll('#setupsec details')].find((x) => x.querySelector('summary').textContent === 'Which packet each round reads');
-    return d ? [...d.querySelectorAll('tr')].slice(1).map((tr) => [...tr.cells].slice(0, 2).map((c) => c.textContent.replace(/\\s+/g, ' ').trim()).join(' | ')
-      + (tr.querySelector('select') ? ' | picker' : ' | ' + tr.cells[2].textContent.trim())) : null; })()`);
-  ok('MIRROR rounds: "Which packet each round reads" lists each round\'s set packet and version, each with a picker',
-    JSON.stringify(await reads()) === JSON.stringify(['1 | Packet 1 v1 | picker', '2 | Packet 2 v1 | picker', '3 | — | picker']), await reads());
-  ok('MIRROR rounds: the picker offers the set\'s packets, and No packet where there is one', await js(`(() => {
-    const o = (k) => [...document.querySelector('[data-setpacket="' + k + '"]').options].map((x) => x.textContent).join(',');
-    return o(1) === 'Change…,Packet 1,Packet 2,No packet' && o(3) === 'Change…,Packet 1,Packet 2'; })()`));
+  // a set's site has the same packet tools as any tournament: no table of its own
+  ok('MIRROR rounds: no "Which packet each round reads" table', !(await js(`[...document.querySelectorAll('#setupsec details summary')].some((x) => /Which packet/.test(x.textContent))`)));
+  ok('MIRROR rounds: the rounds read the set\'s packets', (await pkName(1)) === 'Set Round 1.json (from Suite Set)' && (await pkName(2)) === 'Set Round 2.json (from Suite Set)', [await pkName(1), await pkName(2)]);
+  // a set packet's chip onto round 3, then off it again with the ▾ menu
   await clearMsg();
-  await fill('[data-setpacket="3"]', '1', ['change']);
+  await drag('[data-lib="0"]', '.pktable tr[data-round="3"]');
   await sayIs('Round 3 reads packet 1');
-  await check('MIRROR rounds: a packet on two rounds is marked "also on round N" on both', () => waitJs(`(() => {
-    const t = (k) => document.querySelector('[data-setpacket="' + k + '"]').closest('tr').cells[1].textContent.replace(/\\s+/g, ' ').trim();
-    return t(3) === 'Packet 1 v1 also on round 1' && t(1) === 'Packet 1 v1 also on round 3'; })()`, 'the twice marks'));
+  await waitJs(`/Set Round 1\.json/.test((document.querySelector('.pktable tr[data-round="3"] .pkitem') || {}).textContent || '')`, 'packet 1 on round 3');
+  ok('MIRROR rounds: a set packet chip on round 3 puts that packet there', (await pkName(3)) === 'Set Round 1.json (from Suite Set)');
   await clearMsg();
-  await fill('[data-setpacket="3"]', 'none', ['change']);
+  await click('[data-pkmenu="3"]');
+  await waitJs(`!!document.querySelector('.pkmenu')`, 'the menu');
+  await js(`[...document.querySelectorAll('.pkmenu button')].find((b) => b.textContent === 'Remove from Round 3').click(), true`);
   await sayIs('Round 3 has no packet now');
-  await check('MIRROR rounds: No packet empties the round', async () => {
-    const r = await until(async () => { const x = await reads(); return x && x[2] === '3 | — | picker' && x; }, 'round 3 empty', 8000);
-    return JSON.stringify(r) === JSON.stringify(['1 | Packet 1 v1 | picker', '2 | Packet 2 v1 | picker', '3 | — | picker'])
-      && !(await detail(MIRROR)).rounds.some((x) => x.number === 3);
-  });
-  await clearMsg();
-  await clickPick('[data-pickround="3"]', [writeFx('Own Mirror Round 3.json', packetJson('MirrorR3'))]);
-  await sayIs('Round 3: Own Mirror Round 3.json');
-  await check('MIRROR rounds: a packet the TD uploads is "Your own packet (not part of the set’s stats)"', async () =>
-    !!(await until(async () => { const r = await reads(); return r && r[2] === '3 | Your own packet (not part of the set’s stats) | picker'; }, 'own packet', 8000))
-      && (await pkName(3)) === 'Own Mirror Round 3.json');
+  ok('MIRROR rounds: Remove from Round 3 empties the round', !(await detail(MIRROR)).rounds.some((x) => x.number === 3));
+  // the set's packets are the site's: no upload of its own (the editors upload fixes)
+  ok('MIRROR rounds: a set\'s site has no packet upload buttons, and no upload icon on its rounds',
+    await js(`document.querySelector('.pkbar').hidden && !document.querySelector('[data-pickround]') && !document.querySelector('[data-tbpick]')`));
+  ok('MIRROR rounds: the Worker refuses a site\'s own packet too',
+    (await call(`${MIRROR.A}/packet?round=3&name=Own.json`, { method: 'POST', body: packetJson('MirrorR3') })).status === 403);
   // a fix from the set's editors reaches a round no room has opened
   const fix = await call(`${SET.S}/packet?packet=2&name=${E('Set Round 2 fixed.json')}`, { method: 'POST', body: packetJson('SetR2fix') });
   if (fix.status === 200) setRound2Name = 'Set Round 2 fixed.json';
   await openHub(MIRROR, 'packets');
-  ok('MIRROR rounds: a fix the set\'s editors upload reaches a round with no games', (await reads())[1] === '2 | Packet 2 v2 | picker'
-    && (await pkName(2)) === 'Set Round 2 fixed.json (from Suite Set)', [await reads(), await pkName(2)]);
-  // a played round keeps its version and has no picker
+  ok('MIRROR rounds: a fix the set\'s editors upload reaches a round with no games', (await pkName(2)) === 'Set Round 2 fixed.json (from Suite Set)', await pkName(2));
+  // a played round keeps the version it was read with
   const room = (await call(`${MIRROR.A}/buckets`, { method: 'POST', json: { room_name: 'Mirror Room 1' } })).body;
   await call(`${MIRROR.A}/start`, { method: 'POST' });
   await roomUpload(room, 1, 'Round_1_Alpha_Bravo.qbj', JSON.stringify(matchFor(1, 'Alpha', 'Bravo')));
@@ -1002,8 +982,7 @@ await runSection('MIRROR ROUNDS', async () => {
   await openHub(MIRROR);
   if (!(await exists('.stepbtn'))) await click('[data-view="setup"]');
   await openStep('packets');
-  ok('MIRROR rounds: a round with games says Played, keeps the version it was read with, and says the set has moved on',
-    (await reads())[0] === '1 | Packet 1 v1 — the set is on v2; this round stays on what it was opened with | Played', (await reads())[0]);
+  ok('MIRROR rounds: a round with games keeps the version it was read with', (await pkName(1)) === 'Set Round 1.json (from Suite Set)', await pkName(1));
 });
 
 /* ================= HUB: header, steps, views ================= */

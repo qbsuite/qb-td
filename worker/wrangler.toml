@@ -83,6 +83,11 @@ PAGES_URL = "https://qbsuite.github.io/qb-td/app"
 # .github/workflows/archive.yml turns into an archive commit. Empty: the
 # alert gives the tools/archive.mjs command instead.
 ARCHIVE_REPO = "qbsuite/qb-td"
+# A set's sites are archived without asking once the ARCHIVE_TOKEN secret
+# is set (Issues: write on ARCHIVE_REPO, owned by someone who can push
+# there): the hourly wrap-up opens the issue itself.
+# This Worker's own address: the Discord board's Archive links go through it.
+WORKER_URL = "https://qb-td.denisliu10.workers.dev"
 
 # Snapshot publisher config — leave SNAPSHOT_REPO empty to disable the
 # whole feature (the cron then no-ops and /pub serves everything, exactly

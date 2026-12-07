@@ -154,7 +154,7 @@ const listed = await editorList();
 ok('the editors\' list drops the one that is gone', listed.length === 1 && listed[0].id === mr[1].id, listed.map((f) => f.id));
 r = await call(`${S}/gamefile?m=${mid}&id=${mr[1].id}&part=qbj`);
 ok('and the kept one still downloads, compressed or not', r.status === 200 && Array.isArray(r.body && r.body.match_teams), r.status);
-sql('UPDATE sets SET created = ? WHERE id = ?', Date.now() - 366 * DAY, sid);
+sql('UPDATE sets SET created = ? WHERE id = ?', Date.now() - 2 * 366 * DAY, sid); // past the set link's two years
 await tick(HOUR);
 mr = mrows();
 ok('once the set\'s link has expired, the rest goes too', mr.every((f) => f.gone && !rawObj(f.r2_key)), mr);

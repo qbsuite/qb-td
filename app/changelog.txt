@@ -1,3 +1,26 @@
+Release Notes for 12/7/2026
+
+[ SETS ]
+- The home page makes a tournament or a set from one switch. A set needs only a name.
+- A set page has Packets, Sites, Stats and Settings tabs.
+- Set editors pick settings for their sites: TD picks, On or Off. Locked settings show on the site's hub.
+- Set editors fill in MODAQ settings for their sites.
+- Sites play the set's packets. Only set editors upload packets and fixes.
+- Uploading a fix warns when one of its questions is still in another packet.
+- Changes shows the whole set as a grid, with each upload as a set version.
+- A site can get a new link, or be deleted before it starts.
+- Set links last two years.
+
+[ BUZZPOINTS ]
+- A set's question that changed between versions has a v1 · v2 switch.
+
+[ HUB ]
+- Placed packets have a menu (▾ or right-click): Split into first half, Split into second half, Whole packet, Swap halves and Remove.
+- Placed packets drag between rounds and tiebreakers, and back to the staged files.
+- Add a tiebreaker packet shows once there is a schedule. It no longer fails without one.
+- Undo after moving a packet works.
+- Two quick changes to a packet's halves no longer lose one.
+
 Release Notes for 12/6/2026
 
 [ HUB ]

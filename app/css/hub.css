@@ -334,6 +334,11 @@ table.fxteam { width: 100%; font-variant-numeric: tabular-nums; }
 /* Password-protected stats: the switches the password above unlocks */
 #setupsec .pwstats { margin-top: 14px; padding-left: 14px; border-left: 1px solid var(--line); }
 /* the (i) beside Scoresheets, and the example it opens */
+/* what a set's editors chose for its sites: a lock and whose it is, in
+   plain text beside the disabled control */
+.locknote { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.locknote svg { width: 13px; height: 13px; }
+select:disabled { opacity: .6; }
 .infobtn { width: 20px; height: 20px; padding: 0; border-radius: 50%; font: italic 600 12px/18px Georgia, 'Times New Roman', serif;
   color: var(--muted); text-align: center; }
 .infobtn[aria-expanded="true"] { color: var(--fg); border-color: var(--fg); }
@@ -706,6 +711,7 @@ button.sgwarn:hover, .sgwarn.on { background: var(--hover-bg); }
    filled button */
 .newrow { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-end; margin-bottom: 24px; }
 .newrow label { display: grid; gap: 4px; flex: 1 1 180px; max-width: 280px; min-width: 0; font-size: 13px; font-weight: 600; }
+.newrow label[hidden] { display: none; } /* display:grid would otherwise beat [hidden] */
 .newrow input { height: 44px; font-size: 16px; font-weight: 400; width: 100%; min-width: 0; }
 .newrow .advance { height: 44px; padding: 0 20px; font-size: 16px; }
 .newrow .newhint { flex-basis: 100%; font-size: 13px; min-height: 1.5em; }
@@ -945,3 +951,82 @@ button.vthumb:hover .vplay path, button.vthumb:focus-visible .vplay path, .vrow:
 .railsearch { width: 100%; height: 32px; font-size: 14px; padding: 0 10px; min-width: 0; }
 .pastblock.searching .pasthead b, .pastblock.searching .searchbtn { display: none; }
 .tlist .none { font-size: 14px; }
+
+/* sets (12/6): the three-way lock switch, the invite page's summary, a
+   set-locked section, and the packet notes */
+fieldset.lockedset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 5px 12px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--pick); font-weight: 600; }
+.locktable { border-collapse: collapse; width: 100%; max-width: 640px; }
+.locktable td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.locktable td:first-child { width: 240px; white-space: nowrap; }
+.invbox { max-width: 760px; }
+.invlist { margin: 10px 0 18px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.invlist li { display: flex; gap: 10px; align-items: center; }
+.invlist li > span:first-child { width: 140px; color: var(--muted); }
+.sitestable td, .sitestable th { white-space: nowrap; }
+.setbody h2 { margin-top: 30px; }
+.setbody > h2:first-child, .setbody > .row:first-child h2 { margin-top: 0; }
+details.fold + details.fold { margin-top: 26px; }
+.invbox .newrow label { max-width: none; }
+.lockgroup { font-size: 15px; margin: 22px 0 4px; }
+.pknote { font-size: 13px; }
+.pknote .linkbtn { font-size: 13px; padding: 0; }
+.pknote .linkbtn.bad { color: var(--bad); text-decoration: underline; }
+.pkwarnings { margin: 10px 0; border-left: 2px solid var(--bad, #b42318); padding: 4px 12px; font-size: 14px; }
+.pkwarnings h3 { font-size: 14px; margin: 0 0 6px; }
+.pkwarnings ul { margin: 0; padding-left: 18px; }
+/* a set's packets on its site's Packets step: chips in a row, each usable
+   any number of times (packetsui.js library) */
+.pkstaged.pklib { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.pkstaged.pklib .pkstagedhead { flex-basis: 100%; }
+/* a placed packet's menu (deciders.js): ▾ after its name, or right-click the row */
+.pktable .pkmore { width: 22px; height: 22px; margin-left: 4px; vertical-align: middle; color: var(--muted); }
+.pktable .pkmore:hover { color: var(--fg); }
+.pkhalf { font-size: 14px; color: var(--fg); margin-left: 6px; white-space: nowrap; }
+.pkmenu { position: fixed; z-index: 50; display: flex; flex-direction: column; min-width: 170px; padding: 4px 0;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }
+.pkmenu button { background: none; border: 0; border-radius: 0; text-align: left; padding: 6px 14px; color: var(--fg); font: inherit; cursor: pointer; }
+.pkmenu button:hover, .pkmenu button:focus-visible { background: var(--hover-bg); outline: none; }
+/* the chips take a placed packet back */
+.pkstaged.dragover, .pkback.dragover { outline: 2px dashed var(--pick-line); outline-offset: 2px; border-radius: 6px; }
+.pkbar { position: relative; }
+.pkback { position: absolute; inset: -4px 0; z-index: 2; display: flex; align-items: center; padding: 0 12px;
+  background: var(--bg); border: 1px dashed var(--pick-line); border-radius: 6px; }
+.pkback[hidden] { display: none; }
+/* the set's Changes grid (setadmin.js fillChanges): packets across, question numbers down */
+#pkchanges h2 { margin-top: 22px; }
+#pkchanges h3 { font-size: 14px; margin: 10px 0 4px; }
+.chlegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin: 2px 0 6px; }
+.chlegend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; background: var(--line); }
+.chgrids { display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 12px; }
+.chgrids > div { overflow-x: auto; max-width: 100%; }
+/* every square the same size, whatever the packet number's width */
+table.chgrid { border-collapse: separate; border-spacing: 2px; width: auto; table-layout: fixed; }
+table.chgrid th { font-weight: 400; color: var(--muted); font-size: 10px; padding: 0; font-variant-numeric: tabular-nums; text-align: center; }
+table.chgrid th.p { width: 22px; min-width: 22px; max-width: 22px; cursor: pointer; }
+table.chgrid th.q { width: 28px; text-align: right; padding-right: 4px; }
+table.chgrid th.on { color: var(--fg); font-weight: 700; }
+table.chgrid td { width: 22px; min-width: 22px; max-width: 22px; height: 14px; padding: 0; border: 0; border-radius: 2px; background: var(--line); cursor: pointer; }
+table.chgrid td.none { background: none; cursor: default; }
+table.chgrid td.c-chg, .chlegend .sw.c-chg { background: #e5b73b; }
+table.chgrid td.c-mov, .chlegend .sw.c-mov { background: #5d8cc9; }
+table.chgrid td.c-new, .chlegend .sw.c-new { background: #d9534f; }
+.chlists { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; font-size: 13px; }
+.chlists > table { min-width: 0; }
+#pkchanges table.chlist { border-collapse: collapse; width: 100%; max-width: 900px; font-size: 13px; }
+#pkchanges table.chlist td { padding: 2px 8px 2px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+/* the colored mark sits beside the number, not over it */
+#pkchanges table.chlist td.n { padding-left: 10px; width: 1%; white-space: nowrap; }
+.chcheck { margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+table.chlist td.n { width: 1%; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+table.chlist td.s { width: 40%; text-align: right; color: var(--muted); }
+table.chlist tr.r-chg td.s, table.chlist tr.r-mov td.s, table.chlist tr.r-new td.s { color: var(--fg); }
+table.chlist tr.r-chg td:first-child { box-shadow: inset 3px 0 #e5b73b; }
+table.chlist tr.r-mov td:first-child { box-shadow: inset 3px 0 #5d8cc9; }
+table.chlist tr.r-new td:first-child { box-shadow: inset 3px 0 #d9534f; }
+@media (max-width: 640px) { .chlists { grid-template-columns: minmax(0, 1fr); } }
+.chvers { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; margin: 4px 0 8px; }
+.chvers button.on { border-color: var(--fg); font-weight: 600; }

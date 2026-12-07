@@ -84,4 +84,25 @@ for (let i = 0; i < 60 && !back; i++) {
 }
 ok('the hub\'s next load rebuilds it from the .docx rounds', !!back, back);
 
+/* ----- a set's .docx packet: the set's own map reads it too ----- */
+// (the set's category stats and buzzpoint categories come from the set's
+// map, not its sites'; a .docx used to leave it empty)
+const sr = await call('/api/sets', { method: 'POST', json: { name: 'Docx Set ' + rnd() } });
+const S = '/s/' + sr.body.admin_secret;
+const sput = await fetch(`${BASE}${S}/packet?packet=1&name=${encodeURIComponent('Packet 1.docx')}`,
+  { method: 'POST', headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, body: packet() }).then((r) => r.status);
+ok('a set\'s .docx packet uploads', sput === 200);
+const setEntry = async () => ((((await call(`${S}/cats`)).body || {}).packets || {})['1'] || {})['1'] || null;
+let e = await setEntry();
+ok('the set\'s own map has its categories at once', !!e && JSON.stringify((e.t || []).map((x) => x && x.c)) === JSON.stringify(['Literature', 'Science', 'History']), e);
+// a set whose map is from before .docx packets were read is rebuilt once, on the set page's next load
+execSync(`npx wrangler r2 object delete qb-td-data/s/${sr.body.id}/catmap.json --local${PERSIST}`, { cwd: new URL('../worker', import.meta.url).pathname, stdio: 'ignore' });
+await call(S);
+e = null;
+for (let i = 0; i < 60 && !e; i++) {
+  e = await setEntry();
+  if (!e || !e.t) { e = null; await new Promise((r) => setTimeout(r, 500)); }
+}
+ok('the set page\'s next load rebuilds it from the .docx', !!e && e.t[1].s === 'Biology', e);
+
 summary('docx categories e2e');

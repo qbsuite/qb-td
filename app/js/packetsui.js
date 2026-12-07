@@ -43,7 +43,8 @@ const ICON = {
 export const PK_ICONS = ICON;
 const GRIP = '<span class="grip" aria-hidden="true">\u2807\u2807</span>';
 
-// the last move, for its Undo: {from, to, swapped}
+// the last move, for its Undo: {from, to, swapped, scope} (scope: the
+// caller's o.scope, so another tournament's page never offers it)
 let lastMove = null;
 
 function stripTags(s) { return String(s || '').replace(/<[^>]*>/g, ''); }
@@ -84,9 +85,23 @@ export function replacePrompt({ noun = 'Round', round, name, had, games }) {
  *   minSlots      the fewest slots Remove last may leave (default 1)
  *   countNote     where the count comes from ('from the schedule')
  *   slotName      what one slot is called ('Round', or 'Packet' for a set)
- *   uploadPacket(staged, round), uploadTb(name, data) -> true on success,
+ *                 (a round may carry `note`: markup shown beside its name)
+ *   uploadPacket(staged, round) -> true when it said what the upload did
+ *                 (none: no packet uploads here — a set's site, whose
+ *                 packets come from the set; Extras still take uploads)
+ *                 itself (the row upload then keeps that message),
+ *   uploadTb(name, data) -> true on success,
  *   clearTb()     the caller's routes
+ *   library       optional: packets kept elsewhere that any slot may use,
+ *                 any number of times ([{name, ...}]: a set's packets on its
+ *                 site), shown as chips under `libraryTitle`. A chip dropped
+ *                 on a slot calls useLibrary(item, round); dropped on Extras,
+ *                 libraryFile(item) -> {name, data}, which is split as an
+ *                 upload would be
  *   movePacket(from, to)  optional: a placed packet drags to another round
+ *   slotLabelOf(k), hasPacket(k)  optional: a slot this list doesn't show
+ *                 (a tiebreaker's, from deciders.js) in a move's messages
+ *   scope         which page's Undo this is (the tournament's link)
  *   roundGames(round)     optional: the games a round has in; a move over
  *                 them asks first
  *   packetGames(round)    optional: the games read off a round's packet; a
@@ -112,7 +127,12 @@ export function renderPacketsUi(box, o) {
   const usesFor = (id) => ((pool && pool.uses) || []).filter((u) => u && u.q === id);
   const noun = o.slotName || 'Round';
   const nounPl = (o.slotLabel || 'Rounds').toLowerCase();
+  const lib = o.library || [];
   const minSlots = Math.max(1, o.minSlots || 1);
+  // a slot as the messages name it: "Round 3", or the caller's ("Tiebreaker 1")
+  const lab = (k) => (o.slotLabelOf ? o.slotLabelOf(k) : noun + ' ' + k);
+  const plainSlot = (k) => lab(k) === noun + ' ' + k;
+  const undoable = () => Boolean(lastMove && lastMove.scope === o.scope);
   box.innerHTML = `
     <div class="pkhead">
       <h2>Packets</h2>
@@ -124,13 +144,18 @@ export function renderPacketsUi(box, o) {
       <button id="addslot" class="small">Add a ${noun.toLowerCase()}</button>
     </div>
     ${o.intro ? `<p class="secnote">${o.intro}</p>` : ''}
-    <div class="row pkbar">
+    <div class="row pkbar"${o.uploadPacket ? '' : ' hidden'}>
       <button id="pickzip">Upload packet zip</button>
       <button id="pickfiles">Upload packets</button>
       <input id="zipfile" type="file" accept=".zip" hidden>
       <input id="pfiles" type="file" accept=".json,.docx" multiple hidden>
       <input id="rowfile" type="file" accept=".json,.docx" hidden>
     </div>
+    ${lib.length ? `
+    <div class="pkstaged pklib">
+      <div class="pkstagedhead"><span class="muted">${esc(o.libraryTitle || '')}</span></div>
+      ${lib.map((x, i) => `<span class="chip" draggable="true" data-lib="${i}">${esc(x.name)}</span>`).join('')}
+    </div>` : ''}
     ${staged.length ? `
     <div class="pkstaged">
       <div class="pkstagedhead">
@@ -143,9 +168,9 @@ export function renderPacketsUi(box, o) {
       ${staged.map((s, i) => `<span class="chip" draggable="true" data-chip="${i}">${esc(s.name)}${
         s.guess ? ` <span class="muted">&rarr; ${noun} ${s.guess}</span>` : ''}</span>`).join('')}
     </div>` : ''}
-    ${lastMove ? `<div class="pkundo"><span>${lastMove.swapped
-      ? `Swapped ${nounPl} ${lastMove.from} and ${lastMove.to}.`
-      : `Moved ${noun} ${lastMove.from}&rsquo;s packet to ${noun} ${lastMove.to}.`}</span>
+    ${undoable() ? `<div class="pkundo"><span>${lastMove.swapped
+      ? (plainSlot(lastMove.from) && plainSlot(lastMove.to) ? `Swapped ${nounPl} ${lastMove.from} and ${lastMove.to}.` : `Swapped ${lab(lastMove.from)} and ${lab(lastMove.to)}.`)
+      : `Moved ${lab(lastMove.from)}&rsquo;s packet to ${lab(lastMove.to)}.`}</span>
       <button class="icon" id="pkundo" title="Undo" aria-label="Undo">${ICON.undo}</button></div>` : ''}
     <table class="pktable">
       ${slots.map((k) => {
@@ -156,9 +181,9 @@ export function renderPacketsUi(box, o) {
           <td class="pkn">${noun} ${k}</td>
           <td class="pkfile">${r
             ? `<span class="pkitem"${drag ? ` draggable="true" data-move="${k}" title="Drag to another ${noun.toLowerCase()}"` : ''}>${
-              drag ? GRIP : ''}<span class="dot"></span>${esc(r.name)}</span>`
-            : `<span class="dot"></span><span class="muted">No packet yet${staged.length || o.movePacket ? ' &middot; drop one here' : ''}</span>`}</td>
-          <td class="pkact">${r ? `<button class="icon" data-preview="${k}" title="Preview" aria-label="Preview ${esc(r.name)}">${ICON.preview}</button><a class="icon" href="${esc(r.href)}" download title="Download" aria-label="Download ${esc(r.name)}">${ICON.download}</a>` : ''}<button class="icon" data-pickround="${k}" title="${r ? 'Replace' : 'Upload'}" aria-label="${r ? 'Replace' : 'Upload'} ${noun} ${k}">${ICON.upload}</button></td>
+              drag ? GRIP : ''}<span class="dot"></span>${esc(r.name)}</span>${r.note ? ` <span class="pknote">${r.note}</span>` : ''}`
+            : `<span class="dot"></span><span class="muted">No packet yet${staged.length || o.movePacket || lib.length ? ' &middot; drop one here' : ''}</span>`}</td>
+          <td class="pkact">${r ? `<button class="icon" data-preview="${k}" title="Preview" aria-label="Preview ${esc(r.name)}">${ICON.preview}</button><a class="icon" href="${esc(r.href)}" download title="Download" aria-label="Download ${esc(r.name)}">${ICON.download}</a>` : ''}${o.uploadPacket ? `<button class="icon" data-pickround="${k}" title="${r ? 'Replace' : 'Upload'}" aria-label="${r ? 'Replace' : 'Upload'} ${noun} ${k}">${ICON.upload}</button>` : ''}</td>
         </tr>`;
       }).join('')}
     </table>
@@ -166,7 +191,7 @@ export function renderPacketsUi(box, o) {
     ${o.afterPackets || ''}
 
     <h2>${o.tbTitle || 'Extras'}</h2>
-    <p class="secnote">${o.tbNote}</p>
+    ${o.tbNote ? `<p class="secnote">${o.tbNote}</p>` : ''}
     <div class="row" style="margin-bottom:8px">
       <button id="picktb" class="primary">Upload extras packet</button>
       <input id="tbfile" type="file" accept=".json,.docx" multiple hidden>
@@ -233,6 +258,11 @@ export function renderPacketsUi(box, o) {
   const droppedChip = (e) => {
     const m = /^chip:(\d+)$/.exec(e.dataTransfer.getData('text/plain'));
     return m ? staged[Number(m[1])] || null : null;
+  };
+  // a library chip (a set's packet), or null; it stays a chip after use
+  const droppedLib = (e) => {
+    const m = /^lib:(\d+)$/.exec(e.dataTransfer.getData('text/plain'));
+    return m ? lib[Number(m[1])] || null : null;
   };
   // a placed packet's round, or null
   const droppedRound = (e) => {
@@ -359,6 +389,7 @@ export function renderPacketsUi(box, o) {
         run.step(placed + failed.length);
       }
       run.end();
+      if (placed) lastMove = null;
       staged.splice(0, staged.length, ...remaining);
       if (failed.length) o.say(`Uploaded ${placed} of ${plan.length}. ${endSentence(failed.join('; '))} The rest are still staged: press Assign by filename to try again.`, true);
       else o.say(placed + ' assigned' + (remaining.length ? ', ' + remaining.length + ' left to drag' : ''));
@@ -371,6 +402,9 @@ export function renderPacketsUi(box, o) {
       c.ondragstart = (e) => e.dataTransfer.setData('text/plain', 'chip:' + c.dataset.chip);
     });
   }
+  box.querySelectorAll('[data-lib]').forEach((c) => {
+    c.ondragstart = (e) => e.dataTransfer.setData('text/plain', 'lib:' + c.dataset.lib);
+  });
   box.querySelectorAll('.slot').forEach((slot) => {
     slot.ondragover = (e) => { e.preventDefault(); slot.classList.add('dragover'); };
     slot.ondragleave = () => slot.classList.remove('dragover');
@@ -379,6 +413,17 @@ export function renderPacketsUi(box, o) {
       slot.classList.remove('dragover');
       const from = droppedRound(e);
       if (from !== null) { movePacket(from, Number(slot.dataset.round)); return; }
+      const L = droppedLib(e);
+      if (L) {
+        if (!replaceOk(Number(slot.dataset.round), L.name)) return;
+        slot.classList.add('up');
+        try {
+          await o.useLibrary(L, Number(slot.dataset.round));
+          lastMove = null;
+          o.refresh();
+        } catch (err) { slot.classList.remove('up'); o.say(err.message, true); }
+        return;
+      }
       const s = droppedChip(e);
       if (!s) return;
       if (!replaceOk(Number(slot.dataset.round), s.name)) return;
@@ -397,6 +442,14 @@ export function renderPacketsUi(box, o) {
   tbdrop.ondrop = async (e) => {
     e.preventDefault();
     tbdrop.classList.remove('dragover');
+    const L = droppedLib(e);
+    if (L) {
+      try {
+        const f = await o.libraryFile(L);
+        if (await uploadTb(f.name, f.data)) o.refresh();
+      } catch (err) { o.say(err.message, true); }
+      return;
+    }
     const s = droppedChip(e);
     if (!s) return;
     if (await uploadTb(s.name, s.data)) {
@@ -409,28 +462,27 @@ export function renderPacketsUi(box, o) {
   // buzzpoints and categories follow the packet.
   const movePacket = async (from, to, undo = false) => {
     if (!o.movePacket || from === to) return;
-    const there = rounds.find((x) => x.number === to);
+    const there = o.hasPacket ? o.hasPacket(to) : rounds.some((x) => x.number === to);
     const games = (o.roundGames ? o.roundGames(from) + o.roundGames(to) : 0);
-    if (!undo && games && !confirm(`${there ? `Swap the packets of ${nounPl} ${from} and ${to}?` : `Move ${noun} ${from}'s packet to ${noun} ${to}?`} `
+    if (!undo && games && !confirm(`${there ? (plainSlot(from) && plainSlot(to) ? `Swap the packets of ${nounPl} ${from} and ${to}?` : `Swap the packets of ${lab(from)} and ${lab(to)}?`) : `Move ${lab(from)}'s packet to ${lab(to)}?`} `
       + `${plural(games, 'game')} already uploaded will use the packet now in ${games === 1 ? 'its' : 'their'} ${noun.toLowerCase()}.`)) return;
     const rows = [from, to].map((k) => box.querySelector(`.slot[data-round="${k}"]`)).filter(Boolean);
     rows.forEach((x) => x.classList.add('up'));
     try {
       await o.movePacket(from, to);
-      lastMove = undo ? null : { from, to, swapped: Boolean(there) };
+      lastMove = undo ? null : { from, to, swapped: Boolean(there), scope: o.scope };
       o.refresh();
     } catch (err) { rows.forEach((x) => x.classList.remove('up')); o.say(err.message, true); }
   };
   box.querySelectorAll('[data-move]').forEach((el) => {
     el.ondragstart = (e) => {
-      lastMove = null;
       e.dataTransfer.setData('text/plain', 'round:' + el.dataset.move);
       e.dataTransfer.effectAllowed = 'move';
     };
   });
   if ($('pkundo')) {
     $('pkundo').onclick = () => {
-      const m = lastMove;
+      const m = undoable() ? lastMove : null;
       // a swap undoes itself; a move goes back the way it came
       if (m) movePacket(m.to, m.from, true);
     };
@@ -462,11 +514,16 @@ export function renderPacketsUi(box, o) {
     const slot = box.querySelector(`.slot[data-round="${rowTarget}"]`);
     if (slot) slot.classList.add('up');
     try {
-      await o.uploadPacket({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }, rowTarget);
-      o.say(`${noun} ${rowTarget}: ${f.name}`);
+      // a caller that says what the upload did answers true, and keeps its message
+      const said = await o.uploadPacket({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }, rowTarget);
+      if (said !== true) o.say(`${noun} ${rowTarget}: ${f.name}`);
+      lastMove = null;
       o.refresh();
     } catch (e) { if (slot) slot.classList.remove('up'); o.say(e.message, true); }
   };
+  // for the rows deciders.js adds: a move with this list's Undo, and a
+  // change of theirs that makes the Undo stale
+  return { movePacket, forgetMove: () => { lastMove = null; } };
 }
 
 /* ---------- packet preview ----------

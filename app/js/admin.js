@@ -24,7 +24,7 @@ import '../engine/buzz.js';
 import '../engine/plan.js';
 import '../engine/hdwhite.js';
 import { parseMatch, parseRoster, buildRosterQbj, rosterTracking, teamMarks,
-  carryFormerNames, forfeitQbj, statedRound } from '../engine/qbj.js';
+  carryFormerNames, forfeitQbj, statedRound, guessRound } from '../engine/qbj.js';
 import { standings, dedupeMatches, tieOrderOf, DEFAULT_TIE_ORDER } from '../engine/stats.js';
 import { makeTieBox } from './tiebox.js';
 // hubgames.js builds the downloads with these four. They are
@@ -152,18 +152,36 @@ function slugFor(name) {
 }
 const shortDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
+// The sets this device made or opened (setadmin.js keeps the list).
+const SET_LINKS_KEY = 'qbtdSetLinks';
+function savedSetLinks() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SET_LINKS_KEY));
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+const setAdminLink = (secret) => pageDir() + '/set.html?a=' + secret;
+// what the create row makes: a tournament, or a question set (kept per device)
+let homeKind = (() => { try { return localStorage.getItem('qbtdHomeKind') === 'set' ? 'set' : 'tournament'; } catch (e) { return 'tournament'; } })();
+
 function showList() {
   const links = savedLinks();
+  const sets = savedSetLinks();
+  const isSet = homeKind === 'set';
   document.body.classList.add('hubpage', 'homepage');
   const home = document.querySelector('.sitehead a[href="index.html"]');
   if (home) home.setAttribute('aria-current', 'page');
   view.innerHTML = `
     <div class="livegrid homegrid">
       <div>
+        <div class="row" style="margin-bottom:10px"><div class="seg" role="group">
+          <button data-kind="tournament" class="${isSet ? '' : 'on'}" aria-pressed="${!isSet}">Tournament</button>
+          <button data-kind="set" class="${isSet ? 'on' : ''}" aria-pressed="${isSet}">Set</button>
+        </div></div>
         <div class="newrow">
           <label>Name<input id="newname" autocomplete="off"></label>
-          <label>URL name<input id="newslug" autocomplete="off" spellcheck="false"></label>
-          <button id="newbtn" class="primary advance">Create tournament</button>
+          <label id="newslugrow"${isSet ? ' hidden' : ''}>URL name<input id="newslug" autocomplete="off" spellcheck="false"></label>
+          <button id="newbtn" class="primary advance">${isSet ? 'Create set' : 'Create tournament'}</button>
           <div class="newhint muted" id="newhint"></div>
         </div>
         <details class="fold" data-fold="yours"${foldState().yours === false ? '' : ' open'}>
@@ -181,6 +199,18 @@ function showList() {
           </div>`;
           }).join('') || `<div class="trow none">None yet. Create one above, or see <a href="tutorials.html#demo">how it works</a> first.</div>`}
         </details>
+        ${sets.length ? `<details class="fold" data-fold="sets"${foldState().sets === false ? '' : ' open'}>
+          <summary><h2>Your sets</h2><span class="muted">${sets.length} on this device</span></summary>
+          ${sets.map((e) => {
+            const live = Date.now() < e.closes;
+            return `
+          <div class="trow">
+            <a class="nm${live ? '' : ' muted'}" href="${esc(setAdminLink(e.secret))}">${esc(e.name)}</a>
+            <span class="st">${live ? 'open until ' + esc(shortDay(e.closes)) : 'closed'}</span>
+            <button class="linkbtn muted" data-forgetset="${esc(e.secret)}" title="Remove from this device's list">Remove</button>
+          </div>`;
+          }).join('')}
+        </details>` : ''}
       </div>
       <nav id="tside" class="liverail tside" aria-label="Tournaments on qb-td" hidden></nav>
     </div>`;
@@ -208,17 +238,52 @@ function showList() {
       showList();
     };
   });
+  view.querySelectorAll('[data-forgetset]').forEach((b) => {
+    b.onclick = () => {
+      const e = sets.find((x) => x.secret === b.dataset.forgetset);
+      if (!e || !confirm(`Remove "${e.name}" from this device?`)) return;
+      try { localStorage.setItem(SET_LINKS_KEY, JSON.stringify(sets.filter((x) => x.secret !== e.secret))); } catch (err) { /* blocked */ }
+      showList();
+    };
+  });
+  // Tournament / Set: the form changes in place (a set's URL name comes
+  // from its name, so it has no URL name box)
+  view.querySelectorAll('[data-kind]').forEach((b) => {
+    b.onclick = () => {
+      homeKind = b.dataset.kind;
+      try { localStorage.setItem('qbtdHomeKind', homeKind); } catch (e) { /* not remembered */ }
+      view.querySelectorAll('[data-kind]').forEach((x) => {
+        x.classList.toggle('on', x === b);
+        x.setAttribute('aria-pressed', String(x === b));
+      });
+      $('newslugrow').hidden = homeKind === 'set';
+      $('newbtn').textContent = homeKind === 'set' ? 'Create set' : 'Create tournament';
+      hint();
+    };
+  });
   // The slug follows the name as it is typed, until the TD types a slug of
   // their own; clearing the slug box hands it back to the name.
   let ownSlug = false;
   // what the URL name is for: the public page's address, as it will be
   const hint = () => {
-    $('newhint').textContent = $('newslug').value ? 'Player page: ' + statsLink($('newslug').value) : '';
+    $('newhint').textContent = $('newslug').value && homeKind !== 'set' ? 'Player page: ' + statsLink($('newslug').value) : '';
   };
   $('newname').oninput = () => { if (!ownSlug) $('newslug').value = slugFor($('newname').value); hint(); };
   $('newslug').oninput = () => { ownSlug = $('newslug').value !== ''; hint(); };
   $('newbtn').onclick = async () => {
     const run = busy($('newbtn'), { label: 'Creating' });
+    if (homeKind === 'set') {
+      // the set page shows its own save-this-link note (set.html ?new)
+      try {
+        const out = await pub('/api/sets', { method: 'POST', json: { name: $('newname').value } });
+        try {
+          localStorage.setItem(SET_LINKS_KEY, JSON.stringify([{ secret: out.admin_secret, slug: out.slug, name: out.name, closes: out.closes },
+            ...savedSetLinks().filter((x) => x.slug !== out.slug)].slice(0, 30)));
+        } catch (e) { /* the modal still shows the link */ }
+        location.href = setAdminLink(out.admin_secret) + '&new=1';
+      } catch (e) { run.end(); say(e.message, true); }
+      return;
+    }
     try {
       const out = await pub('/api/tournaments', { method: 'POST', json: {
         name: $('newname').value, slug: $('newslug').value,
@@ -256,32 +321,30 @@ async function showInvite() {
     view.innerHTML = '<div class="row"><a href="index.html">All tournaments</a></div>';
     return;
   }
-  view.innerHTML = `
-    <h2>Mirror of ${esc(inv.set)}</h2>
-    <div class="card">
-      <div><b>${esc(inv.name)}</b>${inv.host ? ` <span class="muted">${esc(inv.host)}</span>` : ''}${
-        inv.event_date ? ` <span class="muted">${esc(inv.event_date)}</span>` : ''}</div>
-      <div class="muted" style="margin-top:6px">${inv.packets} packet${inv.packets === 1 ? '' : 's'},
-        the set&rsquo;s backup questions and the reader&rsquo;s game format come with it — which round
-        reads which packet stays up to you. Everything the rooms upload here, results and
-        game files (MODAQ&rsquo;s included), is shared with the set&rsquo;s editors for set-wide stats.</div>
-    </div>
-    <p style="margin:12px 0"><b>Creating the tournament gives you a week to set it up.</b>
-      The 72-hour clock only starts when you press <b>Start tournament</b> in its setup, on the day;
-      until then room links show &ldquo;Tournament hasn&rsquo;t started&rdquo;. This invite can be used once.
-      Already made your tournament? Don&rsquo;t create a second one: open it, and paste this page&rsquo;s link
-      under Tournament Setup &rarr; Packets &rarr; Join a set.</p>
-    <div class="row">
-      <input id="invname" placeholder="Name" size="24" value="${esc(inv.name)}">
-      <input id="invslug" placeholder="URL name" size="18" value="${esc(inv.slug || '')}">
-      <button id="invstart" class="primary">Create tournament</button>
-    </div>`;
+  // what the set decides for its sites, each with the lock it carries
+  const locks = inv.locks || {};
+  const LOCK_ROWS = [['catStats', 'Category stats'], ['buzz', 'Buzzpoints'], ['sheets', 'Detailed scoresheets']];
+  const lockText = (text) => `<span class="locknote">${ICON.lock}${esc(text)}</span>`;
+  const formatLabel = inv.format ? (GAME_FORMAT_OPTIONS.find((o) => o.value === inv.format) || {}).label || inv.format : null;
+  document.body.classList.add('hubpage');
+  view.innerHTML = `<div class="invbox">
+    <h2 style="margin-top:0">${esc(inv.set)}</h2>
+    <ul class="invlist">
+      <li><span>Tournament</span><b>${esc(inv.tournament || inv.name)}</b></li>
+      <li><span>Site</span>${esc(inv.host || inv.name)}</li>
+      ${inv.event_date ? `<li><span>Date</span>${esc(new Date(inv.event_date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}</li>` : ''}
+      <li><span>Packets</span>${inv.packets} packet${inv.packets === 1 ? '' : 's'}</li>
+      ${formatLabel ? `<li><span>MODAQ settings</span>${lockText(formatLabel)}</li>` : ''}
+      ${LOCK_ROWS.filter(([k]) => locks[k]).map(([k, l]) => `<li><span>${l}</span>${lockText(locks[k] === 'on' ? 'On' : 'Off')}</li>`).join('')}
+      ${locks.statsOpen === 'on' ? `<li><span>Password</span>${lockText('Off')}</li>` : ''}
+    </ul>
+    <div class="row"><button id="invstart" class="primary advance">Create tournament</button></div>
+  </div>`;
   $('invstart').onclick = async () => {
     const run = busy($('invstart'), { label: 'Creating' });
     try {
-      const out = await pub('/i/' + inviteSecret, { method: 'POST', json: {
-        name: $('invname').value, slug: $('invslug').value,
-      } });
+      // the name is the set editor's, the URL name follows it (worker.js startInvite)
+      const out = await pub('/i/' + inviteSecret, { method: 'POST', json: {} });
       saveLink({ secret: out.admin_secret, slug: out.slug, name: out.name,
         closes: out.closes, created: Date.now() });
       showLinkModal(adminLink(out.admin_secret), () => {
@@ -692,6 +755,11 @@ function renderSetup(a, t, buckets, rounds, files, settings, steps) {
   else renderScheduleSec(a, t, buckets, files);
 }
 
+// What a set's editors chose for its sites, beside the control it locks
+function setLockNote(t) {
+  return `<span class="locknote">${ICON.lock}Locked by ${esc(t.set.name)}</span>`;
+}
+
 /* ---------- MODAQ Settings: the format every room reads under ----------
    Setup rather than the live view because it is a decision about the
    tournament's rules, made once before the first game — and because the
@@ -701,6 +769,13 @@ function renderSetup(a, t, buckets, rounds, files, settings, steps) {
 
 function renderModaqSec(a, t, settings) {
   const box = $('setupsec');
+  // a set with MODAQ settings of its own decides them for its sites
+  if (t.set && t.set.format) {
+    box.innerHTML = `<h2>MODAQ settings</h2>
+      <div class="row" style="margin-bottom:8px">${setLockNote(t)}</div>
+      <fieldset disabled class="lockedset">${formatHtml(settings, true)}</fieldset>`;
+    return;
+  }
   box.innerHTML = '<h2>MODAQ settings</h2>' + formatHtml(settings, true);
   wireFormat(box, {
     settings: () => settings,
@@ -732,34 +807,44 @@ function renderStatsSec(a, t, settings) {
     settings = { ...settings, statsSeen: true };
     pub(a, { method: 'POST', json: settingsBody(was, settings, {}, ['statsSeen']) }).then(showDetail, () => {});
   }
-  const locked = !!(t.set && t.set.lock_buzz);
+  // what the set's editors chose for its sites (worker.js setLocks): shown
+  // as chosen, with the set's name, and not changeable here
+  const locks = (t.set && (t.set.locks || (t.set.lock_buzz ? { buzz: 'off' } : null))) || {};
+  const locked = Boolean(locks.buzz);
+  // a set's site: its password can only be taken off by the set (Clear
+  // tournament), so the TD's own Disable password is not offered
+  const mirror = Boolean(t.set);
+  const lockNote = (k) => (locks[k] ? setLockNote(t) : '');
   // Scoresheets and buzzpoints are only ever behind the stats password
   // (settings.buzz, which keeps it with buzzpoints off as mode 'off').
   // Turning either on without one asks for it first (`statsUi.want`), and the
   // switch goes on once it is set; the Worker refuses either without one.
   // this section's own state lives outside it (statsUi), so the hub's
   // own redraws (a refresh, a save) don't close a half-typed password
-  if (statsUi.slug !== t.slug) Object.assign(statsUi, { slug: t.slug, want: null, changing: false, showExample: false, typed: '' });
+  if (statsUi.slug !== t.slug) Object.assign(statsUi, { slug: t.slug, want: null, changing: false, showExample: false, typed: '', askedLock: false });
   const hasKey = () => Boolean(settings.buzz && settings.buzz.hash);
   // "Disable password", once the set is clear (settings.statsOpen): both switches work
   // without one (worker.js statsOpen)
-  const open = () => settings.statsOpen === true;
+  const open = () => (locks.statsOpen ? locks.statsOpen === 'on' : settings.statsOpen === true);
   const canShow = () => hasKey() || open();
-  const buzzOn = () => Boolean(settings.buzz && settings.buzz.mode === 'password');
-  const sheetsOn = () => settings.scoresheets === true && canShow();
+  const buzzOn = () => (locks.buzz ? locks.buzz === 'on' : Boolean(settings.buzz && settings.buzz.mode === 'password'));
+  const sheetsOn = () => (locks.sheets ? locks.sheets === 'on' : settings.scoresheets === true) && canShow();
   const OPEN_WARNING = 'Anyone with the player link will see buzzpoints and detailed scoresheets, and buzzpoints show the '
     + 'questions of finished rounds. Please only choose this once the question set is clear.';
   const WHAT = { scoresheets: 'detailed scoresheets', buzz: 'buzzpoints' };
 
   const pwRow = () => {
+    if (open() && mirror) {
+      return `<div class="row"><span class="warntext">Password disabled</span>${setLockNote(t)}</div>`;
+    }
     if (open()) {
-      return `<div class="row"><span class="pill warn">Password disabled</span>
+      return `<div class="row"><span class="warntext">Password disabled</span>
           <button id="pwneed">Enable password</button></div>
         <p class="warntext" style="margin:6px 0 0">${OPEN_WARNING}</p>`;
     }
-    const noPw = '<button class="linkbtn" id="pwopen">Disable password</button>';
+    const noPw = mirror ? '' : '<button class="linkbtn" id="pwopen">Disable password</button>';
     if (hasKey() && !statsUi.changing) {
-      return `<div class="row"><span class="pill on">Password set</span>
+      return `<div class="row"><span class="ok">Password set</span>
           <button id="pwchange">Change password</button>${noPw}</div>
         <p class="muted" style="margin:6px 0 0">Viewers enter this password to see detailed scoresheets and buzzpoints.</p>`;
     }
@@ -779,6 +864,11 @@ function renderStatsSec(a, t, settings) {
       <div class="row" style="margin-top:6px">${noPw}</div>`;
   };
 
+  // what the set turned on still needs this tournament's password: asked
+  // for once
+  if (!canShow() && !statsUi.want && !statsUi.askedLock && (locks.sheets === 'on' || locks.buzz === 'on')) {
+    statsUi.want = locks.sheets === 'on' ? 'scoresheets' : 'buzz'; statsUi.askedLock = true;
+  }
   const draw = () => {
     box.innerHTML = `
     <h2>Player page</h2>
@@ -794,25 +884,37 @@ function renderStatsSec(a, t, settings) {
     <h2>Category stats</h2>
     <div class="row">
       <label class="row">Category stats
-        <select id="catstats">
+        <select id="catstats" ${locks.catStats ? 'disabled' : ''}>
           <option value="on">On</option>
-          <option value="off" ${settings.catStats === false ? 'selected' : ''}>Off</option>
+          <option value="off" ${(locks.catStats ? locks.catStats === 'off' : settings.catStats === false) ? 'selected' : ''}>Off</option>
         </select>
       </label>
+      ${lockNote('catStats')}
     </div>
     <p class="muted" style="margin:6px 0 0">Shows the Categories tab when the packets have categories.</p>
     <h2>${open() ? 'Detailed scoresheets and buzzpoints' : 'Password-protected stats'}</h2>
     <div id="pwrow">${pwRow()}</div>
     <div class="pwstats">
       <div class="row">
+        <label class="row">Buzzpoints
+          <select id="buzzmode" ${locked ? 'disabled' : ''}>
+            <option value="">Off</option>
+            <option value="on" ${buzzOn() ? 'selected' : ''}>On</option>
+          </select>
+        </label>
+        ${lockNote('buzz')}
+      </div>
+      <p class="muted" style="margin:6px 0 0">Updates buzzpoints when all games during a round finish.</p>
+      <div class="row" style="margin-top:12px">
         <label class="row">Detailed scoresheets
-          <select id="sheetsmode">
+          <select id="sheetsmode" ${locks.sheets ? 'disabled' : ''}>
             <option value="">Off</option>
             <option value="on" ${sheetsOn() ? 'selected' : ''}>On</option>
           </select>
         </label>
         <button class="infobtn" id="sheetsinfo" aria-expanded="${statsUi.showExample}" aria-controls="sheetsex"
           title="What is a detailed scoresheet?">i</button>
+        ${lockNote('sheets')}
       </div>
       <p class="muted" style="margin:6px 0 0">Shows a detailed scoresheet for each game when all games during a round finish.</p>
       <div id="sheetsex" class="sheetex" ${statsUi.showExample ? '' : 'hidden'}>
@@ -821,18 +923,6 @@ function renderStatsSec(a, t, settings) {
           player was out of the game. Here is a short example.</p>
         ${statsUi.showExample ? exampleSheetHtml() : ''}
       </div>
-      <div class="row" style="margin-top:12px">
-        <label class="row">Buzzpoints
-          <select id="buzzmode" ${locked ? 'disabled' : ''}>
-            <option value="">Off</option>
-            <option value="on" ${buzzOn() ? 'selected' : ''}>On</option>
-          </select>
-        </label>
-      </div>
-      <p class="muted" style="margin:6px 0 0">Updates buzzpoints when all games during a round finish.</p>
-      ${locked ? `<div class="muted" style="font-size:13px;margin-top:6px">The editors of
-        <b>${esc(t.set.name)}</b> have switched buzzpoints off for its mirrors while the set is still being
-        played elsewhere, so the player page shows none, whatever is set here.</div>` : ''}
     </div>`;
     wireStats();
   };
@@ -1153,43 +1243,6 @@ function renderRoomsSec(a, t, buckets, files) {
 
 /* ---------- Packets + Tiebreakers ---------- */
 
-// A mirror's rounds against its set's packets: which packet (and version)
-// each round reads, with a picker to put any packet on any round.
-function setPacketsHtml(slots, rounds, files) {
-  const versions = lastDetail.set_packets || [];
-  const current = versions.filter((v) => !v.retired);
-  const played = new Set(files.filter(isGameFile).map((f) => f.round));
-  const rows = Array.from({ length: slots }, (_, i) => i + 1).map((n) => {
-    const r = rounds.find((x) => x.number === n);
-    const v = r && versions.find((x) => x.r2_key === r.packet_r2_key);
-    const newer = v && current.find((x) => x.packet === v.packet && x.version !== v.version);
-    // the same packet on two rounds is almost always a leftover of a reshuffle
-    const twice = v ? rounds.filter((x) => x.number !== n
-      && (versions.find((y) => y.r2_key === x.packet_r2_key) || {}).packet === v.packet).map((x) => x.number) : [];
-    const what = !r ? '<span class="muted">—</span>'
-      : !v ? 'Your own packet <span class="muted">(not part of the set&rsquo;s stats)</span>'
-        : `Packet ${v.packet} <span class="muted">v${v.version}${
-          newer ? ` — the set is on v${newer.version}; this round stays on what it was opened with` : ''}</span>${
-          twice.length ? ` <span class="bad">also on round ${twice.join(', ')}</span>` : ''}`;
-    return `<tr><td class="roundcell">${n}</td><td class="name">${what}</td>
-      <td>${played.has(n) ? '<span class="muted">Played</span>' : `
-        <select data-setpacket="${n}">
-          <option value="">Change…</option>
-          ${current.map((c) => `<option value="${c.packet}">Packet ${c.packet}</option>`).join('')}
-          ${r ? '<option value="none">No packet</option>' : ''}
-        </select>`}</td></tr>`;
-  }).join('');
-  return `
-    <details style="margin-top:10px" open>
-      <summary class="muted">Which packet each round reads</summary>
-      <div class="muted" style="font-size:13px;margin:6px 0">The set numbers its packets; the rounds are yours. Put any packet
-        on any round — skip one, reorder them, keep some for playoffs. Set-wide stats follow the packet, not the round.</div>
-      <div class="tablewrap"><table>
-        <tr><th>Round</th><th class="name">Reads</th><th></th></tr>${rows}
-      </table></div>
-    </details>`;
-}
-
 const JOIN_HTML = `
   <details style="margin-top:10px"><summary class="muted">Join a set</summary>
     <div class="muted" style="font-size:13px;margin:6px 0">Mirroring a set whose editors use qb-td? Paste the invite
@@ -1202,6 +1255,29 @@ const JOIN_HTML = `
     </div>
   </details>`;
 
+// A set's site: the set's current packets as packetsui's library. A chip
+// on a round or a tiebreaker slot points it at that packet (worker.js
+// chooseSetPacket); on Extras, its questions are split into this
+// tournament's pool, from the packet's parse (adminDownload parsed=1).
+function setLibrary(a, t) {
+  if (!t.set) return {};
+  const current = ((lastDetail && lastDetail.set_packets) || []).filter((v) => !v.retired)
+    .sort((x, y) => x.packet - y.packet);
+  return {
+    library: current.map((v) => ({ name: 'Packet ' + v.packet, packet: v.packet, key: v.r2_key })),
+    libraryTitle: 'From ' + t.set.name,
+    useLibrary: async (x, round) => {
+      await pub(a + '/setpacket', { method: 'POST', json: { round, packet: x.packet } });
+      if (round < TB_BASE) say(`Round ${round} reads packet ${x.packet}`);
+    },
+    libraryFile: async (x) => {
+      const res = await fetch(`${API}${a}/file?key=${encodeURIComponent(x.key)}&parsed=1`);
+      if (!res.ok) throw new Error('could not read packet ' + x.packet);
+      return { name: x.name + '.json', data: new Uint8Array(await res.arrayBuffer()) };
+    },
+  };
+}
+
 function renderPacketsSec(a, t, buckets, rounds, settings) {
   const fromSet = (r) => t.set && r.packet_r2_key.startsWith('s/');
   const slots = roundCount(t, rounds, settings);
@@ -1209,10 +1285,15 @@ function renderPacketsSec(a, t, buckets, rounds, settings) {
   // the fewest rounds the TD can shrink to: the schedule's, a live round,
   // or the last round holding a packet
   const minSlots = Math.max(1, fromSched, t.current_round, ...rounds.map((r) => r.number));
-  renderPacketsUi($('setupsec'), {
+  const tbHas = (k) => ((lastDetail && lastDetail.tbRounds) || []).some((r) => r.number === k);
+  const pk = renderPacketsUi($('setupsec'), {
     staged,
     slots,
-    afterPackets: t.set ? setPacketsHtml(slots, rounds, lastDetail.files) : JOIN_HTML,
+    scope: a,
+    // a tiebreaker slot, as a move's messages name it (deciders.js rows)
+    slotLabelOf: (k) => (k > TB_BASE ? 'Tiebreaker ' + (k - TB_BASE) : 'Round ' + k),
+    hasPacket: (k) => (k > TB_BASE ? tbHas(k) : rounds.some((r) => r.number === k)),
+    afterPackets: t.set ? '' : JOIN_HTML,
     rounds: rounds.map((r) => ({
       number: r.number,
       name: r.packet_name + (fromSet(r) ? ' (from ' + t.set.name + ')' : ''),
@@ -1221,10 +1302,15 @@ function renderPacketsSec(a, t, buckets, rounds, settings) {
     setSlots: (n) => pub(a, { method: 'POST', json: settingsBody(settings, { ...settings, rounds: n }, {}, ['rounds']) }),
     minSlots,
     countNote: fromSched ? (slots > fromSched ? `the schedule has ${fromSched}` : 'from the schedule') : '',
-    uploadPacket: (s, round) => pub(`${a}/packet?round=${round}&name=${encodeURIComponent(s.name)}`,
+    // a set's site plays the set's packets: no upload of its own (the editors upload fixes)
+    uploadPacket: t.set ? null : (s, round) => pub(`${a}/packet?round=${round}&name=${encodeURIComponent(s.name)}`,
       { method: 'POST', body: stagedBlob(s) }),
-    // a set's mirror keeps its rounds: the set re-points them by number
-    movePacket: t.set ? null : (from, to) => pub(`${a}/packets/move`, { method: 'POST', json: { from, to } }),
+    // a set's site moves its packets as any tournament does: a fix the
+    // editors upload follows the packet to whichever round holds it
+    movePacket: (from, to) => pub(`${a}/packets/move`, { method: 'POST', json: { from, to } }),
+    // the set's packets, as chips that any round, tiebreaker or Extras can
+    // take, as often as the TD likes (a packet twice: once per half)
+    ...setLibrary(a, t),
     roundGames: (k) => ((lastDetail && lastDetail.files) || []).filter((f) => f.round === k && !f.error).length,
     // one per pair of teams, as the stats count them; a MODAQ game file or
     // a forfeit has no buzzpoints of its own
@@ -1243,16 +1329,11 @@ function renderPacketsSec(a, t, buckets, rounds, settings) {
     removeTb: (id) => pub(a + '/tiebreakers?id=' + encodeURIComponent(id), { method: 'DELETE' }),
     pool: tbPool,
     showUses: true,
-    intro: `Each round's room links load the packet assigned to it. Upload a zip or files, then
+    intro: t.set ? '' : `Each round's room links load the packet assigned to it. Upload a zip or files, then
       assign by filename or drag a packet onto a round.`,
-    packetsNote: t.set ? `The rounds of <b>${esc(t.set.name)}</b> are already here, and a fix its
-      editors upload reaches every round no room here has opened yet. A packet you
-      upload yourself replaces that round for good — the set stops updating it, and its
-      games drop out of the set&rsquo;s category stats and buzzpoints.` : '',
+    packetsNote: '',
     tbTitle: 'Extras',
-    tbNote: (t.set ? `The set&rsquo;s own backup questions are listed first, and its editors may add to them
-      during the day; anything you upload here is added after them, for this tournament only, and Delete pool
-      removes only yours. ` : '') + `Upload an extras packet to split individual questions. Extra
+    tbNote: `Upload an extras packet to split individual questions. Extra
       questions will appear in every room&rsquo;s MODAQ via
       <b>Actions &rarr; Add questions</b>.`,
     say, rerender: render, refresh: showDetail,
@@ -1261,26 +1342,47 @@ function renderPacketsSec(a, t, buckets, rounds, settings) {
   deciders.packetRows($('setupsec'), {
     icons: PK_ICONS,
     href: hrefOf,
-    upload: async (round, file) => pub(`${a}/packet?round=${round}&name=${encodeURIComponent(file.name)}`,
+    upload: t.set ? null : async (round, file) => pub(`${a}/packet?round=${round}&name=${encodeURIComponent(file.name)}`,
       { method: 'POST', body: stagedBlob({ name: file.name, data: await file.arrayBuffer() }) }),
     refresh: showDetail,
     preview: (round, range) => { const r = lastDetail.tbRounds.find((x) => x.number === round); if (r) openPreview({ number: round - TB_BASE, name: r.packet_name, href: hrefOf(r), range }, 'Tiebreaker', say); },
     staged,
     uploadStaged: (round, sfile) => pub(`${a}/packet?round=${round}&name=${encodeURIComponent(sfile.name)}`, { method: 'POST', body: stagedBlob(sfile) }),
-    move: t.set ? null : (from, to) => pub(`${a}/packets/move`, { method: 'POST', json: { from, to } }),
-  });
-  const box = $('setupsec');
-  box.querySelectorAll('[data-setpacket]').forEach((sel) => {
-    sel.onchange = async () => {
-      if (!sel.value) return;
+    move: (from, to) => pub(`${a}/packets/move`, { method: 'POST', json: { from, to } }),
+    // a placed packet dragged between a round and a tiebreaker slot: the
+    // Packets list's own move, with its Undo
+    moveTo: pk.movePacket,
+    forgetMove: pk.forgetMove,
+    ...setLibrary(a, t),
+    // a packet one row reads half of: its other half onto a round, a
+    // tiebreaker slot or Extras
+    rounds,
+    nameOf: (r) => {
+      const v = t.set && ((lastDetail && lastDetail.set_packets) || []).find((x) => x.r2_key === r.packet_r2_key);
+      return v ? 'Packet ' + v.packet : r.packet_name;
+    },
+    copy: (from, to) => pub(`${a}/packets/copy`, { method: 'POST', json: { from, to } }),
+    // a packet off its row (Remove from…, or dragged back up to the chips)
+    clear: (round) => pub(`${a}/packets/clear`, { method: 'POST', json: { round } }),
+    // the TD's own file read on no other row: staged again first, so it can go back on
+    stageCopy: t.set ? null : async (p) => {
+      const res = await fetch(`${API}${a}/file?key=${encodeURIComponent(p.key)}&dl=${encodeURIComponent(p.file)}`);
+      if (!res.ok) throw new Error('could not read ' + p.file + ' (' + res.status + ')');
+      staged.push({ name: p.file, data: new Uint8Array(await res.arrayBuffer()), guess: guessRound(p.file) });
+    },
+    packetFile: async (key) => {
+      const res = await fetch(`${API}${a}/file?key=${encodeURIComponent(key)}&parsed=1`);
+      if (!res.ok) throw new Error('could not read the packet (' + res.status + ')');
+      return res.json();
+    },
+    addExtras: async (name, data) => {
       try {
-        const round = Number(sel.dataset.setpacket);
-        await pub(a + '/setpacket', { method: 'POST',
-          json: { round, packet: sel.value === 'none' ? null : Number(sel.value) } });
-        say(sel.value === 'none' ? `Round ${round} has no packet now` : `Round ${round} reads packet ${sel.value}`);
-        showDetail();
-      } catch (e) { say(e.message, true); sel.value = ''; }
-    };
+        const out = await pub(`${a}/tiebreakers?name=${encodeURIComponent(name)}`,
+          { method: 'POST', body: new Blob([data], { type: 'application/json' }) });
+        say(tbSplitNote(name.replace(/\.json$/, ''), out.added));
+        return true;
+      } catch (e) { say(e.message, true); return false; }
+    },
   });
   if ($('joinbtn')) {
     $('joinbtn').onclick = async () => {

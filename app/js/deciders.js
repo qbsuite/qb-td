@@ -43,7 +43,8 @@ export { decOf, decAfter, partRange, decGames, ownSide };
 
 export const TB_BASE = 900;
 export const isTbRound = (n) => Number(n) > TB_BASE;
-const PARTS = [['whole', 'Whole packet'], ['first', 'First half'], ['second', 'Second half']];
+const GRIP = '<span class="grip" aria-hidden="true">\u2807\u2807</span>'; // as packetsui.js's
+const CHEVRON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>';
 const ordinal = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
 const cap1 = (w) => w[0].toUpperCase() + w.slice(1);
 const andList = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
@@ -130,13 +131,20 @@ export function makeDeciders(h) {
   const S = () => h.sched();
   const D = () => decOf(S());
   const packetOf = (k) => h.tbRounds().find((r) => r.number === TB_BASE + k + 1) || null;
-  const write = async (mutate) => {
-    const s = clone(S());
-    s.deciders = decOf(s);
-    mutate(s, s.deciders);
-    s.deciders.games = gamesOf(s);
-    const out = await h.save(s);
-    h.setSched(s, out && out.etag);
+  // one save at a time, each on the schedule the last one left: two part
+  // menus changed in quick succession both land
+  let saving = Promise.resolve();
+  const write = (mutate) => {
+    const run = saving.then(async () => {
+      const s = clone(S());
+      s.deciders = decOf(s);
+      mutate(s, s.deciders);
+      s.deciders.games = gamesOf(s);
+      const out = await h.save(s);
+      h.setSched(s, out && out.etag);
+    });
+    saving = run.catch(() => {});
+    return run;
   };
   /* ---- the two blocks of tiebreaker packets ---- */
   const isFin = (key) => String(key).startsWith('F:');
@@ -688,26 +696,24 @@ export function makeDeciders(h) {
     const table = box.querySelector('.pktable');
     if (!table) return;
     const d = D(), b = blocks();
-    const select = (attr, on, name) => `<select class="tbroom tbpart" ${attr} aria-label="Part of ${esc(name)}">${PARTS.map(([v, l]) => `<option value="${v}"${v === on ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-    // the round rows' part menus, after the file name
-    if (s) {
-      for (const tr of table.querySelectorAll('tr.slot.has[data-round]')) {
-        const n = Number(tr.dataset.round), item = tr.querySelector('.pkfile .pkitem');
-        if (!item || !Number.isInteger(n)) continue;
-        item.insertAdjacentHTML('afterend', select(`data-rdpart="${n}"`, (d.roundParts || {})[n] || 'whole', 'packet ' + n));
-      }
+    // after a placed packet's name: the half it reads, and its menu (▾, or right-click on the row)
+    const more = (round, part) => `${part !== 'whole' ? ` <span class="pkhalf" data-half-of="${round}">&middot; ${HALF[part]}</span>` : ''}<button class="icon pkmore" data-pkmenu="${round}" title="More" aria-label="More for ${esc(slotLabel(round))}" aria-haspopup="menu">${CHEVRON}</button>`;
+    for (const tr of table.querySelectorAll('tr.slot.has[data-round]')) {
+      const n = Number(tr.dataset.round), item = tr.querySelector('.pkfile .pkitem');
+      if (!item || !Number.isInteger(n)) continue;
+      item.insertAdjacentHTML('afterend', more(n, (s && (d.roundParts || {})[n]) || 'whole'));
     }
     const fileRounds = new Set(h.files().map((f) => f.round));
+    const left = s && o.rounds ? halvesLeft(d, o) : [];
     const rowsOf = (from, count, block) => {
       const out = [];
       for (let k = from + 1; k <= from + count; k++) {
         const r = packetOf(k - 1), part = d.parts[k] || 'whole';
         out.push(`<tr class="slot tbpkrow${r ? ' has' : ''}" data-tbslot="${k}">
         <td class="pkn"><span class="tbpktag">Tiebreaker ${k}</span></td>
-        <td class="pkfile">${r ? `<span class="pkitem"><span class="dot"></span>${esc(r.packet_name)}</span>
-          ${select(`data-tbpart="${k}"`, part, 'Tiebreaker ' + k)}`
-          : `<span class="dot"></span><span class="muted">No packet yet${o.staged.length ? ' &middot; drop one here' : ''}</span>`}</td>
-        <td class="pkact">${r ? `<button class="icon" data-tbpreview="${k}" title="Preview" aria-label="Preview ${esc(r.packet_name)}">${o.icons.preview}</button><a class="icon" href="${esc(o.href(r))}" download title="Download" aria-label="Download ${esc(r.packet_name)}">${o.icons.download}</a>` : ''}<button class="icon" data-tbpick="${k}" title="${r ? 'Replace' : 'Upload'}" aria-label="${r ? 'Replace' : 'Upload'} Tiebreaker ${k}">${o.icons.upload}</button></td></tr>`);
+        <td class="pkfile">${r ? `<span class="pkitem"${o.moveTo ? ` draggable="true" data-tbmove="${TB_BASE + k}"` : ''}>${o.moveTo ? GRIP : ''}<span class="dot"></span>${esc(r.packet_name)}</span>${more(TB_BASE + k, part)}`
+          : `<span class="dot"></span><span class="muted">No packet yet${o.staged.length || (o.library || []).length || left.length || o.moveTo ? ' &middot; drop one here' : ''}</span>`}</td>
+        <td class="pkact">${r ? `<button class="icon" data-tbpreview="${k}" title="Preview" aria-label="Preview ${esc(r.packet_name)}">${o.icons.preview}</button><a class="icon" href="${esc(o.href(r))}" download title="Download" aria-label="Download ${esc(r.packet_name)}">${o.icons.download}</a>` : ''}${o.upload ? `<button class="icon" data-tbpick="${k}" title="${r ? 'Replace' : 'Upload'}" aria-label="${r ? 'Replace' : 'Upload'} Tiebreaker ${k}">${o.icons.upload}</button>` : ''}</td></tr>`);
       }
       const last = from + count;
       // the last row goes only while it is empty
@@ -715,7 +721,8 @@ export function makeDeciders(h) {
       // a first-block row moves the second block's packets: only before they are used
       const later = block === 'pre' ? Array.from({ length: b.fin }, (_, x) => b.pre + x + 1) : [];
       const movable = later.every((k) => k > d.released && !fileRounds.has(TB_BASE + k)) && (!later.length || !!o.move);
-      out.push(`<tr class="tbpkrow tbpkfoot"><td colspan="3">${movable ? `<button class="linkbtn" data-tbpkadd="${block}">Add a tiebreaker packet</button>` : ''}${drop && movable ? `<button class="linkbtn muted" data-tbpkdrop="${block}">Remove last</button>` : ''}</td></tr>`);
+      // a tiebreaker packet's games come from the schedule: no new slot before there is one
+      if (s) out.push(`<tr class="tbpkrow tbpkfoot"><td colspan="3">${movable ? `<button class="linkbtn" data-tbpkadd="${block}">Add a tiebreaker packet</button>` : ''}${drop && movable ? `<button class="linkbtn muted" data-tbpkdrop="${block}">Remove last</button>` : ''}</td></tr>`);
       return out.join('');
     };
     const rowAfter = (n) => (n !== null && table.querySelector(`tr[data-round="${n}"]`)) || [...table.querySelectorAll('tr.slot[data-round]')].pop();
@@ -761,14 +768,6 @@ export function makeDeciders(h) {
         } catch (e) { h.say(e.message, true); }
       };
     });
-    table.querySelectorAll('[data-tbpart]').forEach((el) => { el.onchange = () => write((_, dd) => { dd.parts = { ...dd.parts, [el.dataset.tbpart]: el.value }; }).then(() => h.render()); });
-    table.querySelectorAll('[data-rdpart]').forEach((el) => {
-      el.onchange = () => write((_, dd) => {
-        const rp = { ...(dd.roundParts || {}) };
-        if (el.value === 'whole') delete rp[el.dataset.rdpart]; else rp[el.dataset.rdpart] = el.value;
-        dd.roundParts = rp;
-      }).then(() => h.render());
-    });
     table.querySelectorAll('[data-tbpick]').forEach((btn) => {
       btn.onclick = () => {
         const f = q('#tbpkfile');
@@ -780,6 +779,9 @@ export function makeDeciders(h) {
         f.click();
       };
     });
+    table.querySelectorAll('[data-tbmove]').forEach((el) => {
+      el.ondragstart = (e) => { e.dataTransfer.setData('text/plain', 'round:' + el.dataset.tbmove); e.dataTransfer.effectAllowed = 'move'; };
+    });
     table.querySelectorAll('[data-tbpreview]').forEach((btn) => { btn.onclick = () => o.preview(TB_BASE + Number(btn.dataset.tbpreview), (n) => partRange(d.parts[btn.dataset.tbpreview] || 'whole', n)); });
     table.querySelectorAll('tr[data-tbslot]').forEach((tr) => {
       tr.ondragover = (e) => { e.preventDefault(); tr.classList.add('dragover'); };
@@ -787,11 +789,174 @@ export function makeDeciders(h) {
       tr.ondrop = async (e) => {
         e.preventDefault();
         tr.classList.remove('dragover');
+        const k = Number(tr.dataset.tbslot);
+        const half = droppedHalf(e, left);
+        if (half) { placeHalf(half, TB_BASE + k, o); return; }
+        // a placed packet, from a round or another tiebreaker slot: moved or swapped, with Undo (packetsui.js)
+        const rm = /^round:(\d+)$/.exec(e.dataTransfer.getData('text/plain'));
+        if (rm && o.moveTo) { o.moveTo(Number(rm[1]), TB_BASE + k); return; }
+        // a set's packet (packetsui.js library): it stays a chip
+        const lm = /^lib:(\d+)$/.exec(e.dataTransfer.getData('text/plain'));
+        const item = lm && o.library ? o.library[Number(lm[1])] : null;
+        if (item) {
+          try { await o.useLibrary(item, TB_BASE + k); h.say(`Tiebreaker ${k}: ${item.name}`); await o.refresh(); } catch (err) { h.say(err.message, true); }
+          return;
+        }
         const m = /^chip:(\d+)$/.exec(e.dataTransfer.getData('text/plain'));
         const file = m ? o.staged[Number(m[1])] : null;
         if (!file) return;
-        const k = Number(tr.dataset.tbslot);
         try { await o.uploadStaged(TB_BASE + k, file); o.staged.splice(o.staged.indexOf(file), 1); h.say(`Tiebreaker ${k}: ${file.name}`); await o.refresh(); } catch (err) { h.say(err.message, true); }
+      };
+    });
+    if (o.rounds) packetMenus(box, table, o, d, left);
+  }
+
+  /* ---- a placed packet's menu, halves, and taking a packet off ----
+     ▾ or right-click: Split into first half / second half (the row keeps
+     that half), Whole packet, Swap halves, Remove from <row>. The half no row reads waits as
+     a chip under Halves, to drag onto a round, a tiebreaker slot (POST
+     packets/copy, then the part) or Extras (that half's questions only).
+     A placed packet dragged back up onto the chips comes off its row (POST
+     packets/clear): a set's packet is a chip already, a half goes back to
+     Halves, and the TD's own file becomes a staged chip again. */
+  const HALF = { first: 'First half', second: 'Second half' };
+  // the packets on rounds and tiebreaker slots: {round, key, name, part}
+  function placedPackets(d, o) {
+    return [
+      ...o.rounds.filter((r) => r.number < TB_BASE).map((r) => ({ round: r.number, key: r.packet_r2_key, name: o.nameOf(r), file: r.packet_name, part: (S() && (d.roundParts || {})[r.number]) || 'whole' })),
+      ...h.tbRounds().map((r) => ({ round: r.number, key: r.packet_r2_key, name: o.nameOf(r), file: r.packet_name, part: (S() && d.parts[r.number - TB_BASE]) || 'whole' })),
+    ];
+  }
+  // a packet read in one half only: the other half, as a chip {round, key, name, half, label}
+  function halvesLeft(d, o) {
+    const by = new Map();
+    for (const p of placedPackets(d, o)) by.set(p.key, [...(by.get(p.key) || []), p]);
+    const out = [];
+    for (const ps of by.values()) {
+      const has = new Set(ps.map((p) => p.part));
+      if (has.has('whole')) continue;
+      for (const half of ['first', 'second']) if (!has.has(half)) out.push({ ...ps[0], half, label: `${ps[0].name} · ${HALF[half]}` });
+    }
+    return out.sort((x, y) => x.round - y.round);
+  }
+  const droppedHalf = (e, left) => {
+    const m = /^half:(\d+)$/.exec(e.dataTransfer.getData('text/plain'));
+    return m ? left[Number(m[1])] || null : null;
+  };
+  const slotLabel = (round) => (round > TB_BASE ? 'Tiebreaker ' + (round - TB_BASE) : 'Round ' + round);
+  // a row's part, in the schedule ('whole' clears it)
+  const setPart = (dd, round, part) => {
+    const k = round > TB_BASE ? round - TB_BASE : round;
+    const m = { ...(round > TB_BASE ? dd.parts : dd.roundParts || {}) };
+    if (part === 'whole') delete m[k]; else m[k] = part;
+    if (round > TB_BASE) dd.parts = m; else dd.roundParts = m;
+  };
+  async function placeHalf(item, round, o) {
+    if (round === item.round) return;
+    try {
+      await o.copy(item.round, round);
+      await write((_, dd) => setPart(dd, round, item.half));
+      if (o.forgetMove) o.forgetMove();
+      h.say(`${slotLabel(round)}: ${item.label}`);
+      await o.refresh();
+    } catch (err) { h.say(err.message, true); }
+  }
+  // a row's packet off it, back to the chips above
+  async function takeOff(p, placed, o) {
+    try {
+      // the TD's own file, read nowhere else: staged again, so it isn't lost
+      if (o.stageCopy && p.key.startsWith('t/') && !placed.some((x) => x.key === p.key && x.round !== p.round)) await o.stageCopy(p);
+      await o.clear(p.round);
+      if (S() && p.part !== 'whole') await write((_, dd) => setPart(dd, p.round, 'whole'));
+      if (o.forgetMove) o.forgetMove();
+      h.say(`${slotLabel(p.round)} has no packet now`);
+      await o.refresh();
+    } catch (err) { h.say(err.message, true); }
+  }
+  function packetMenus(box, table, o, d, left) {
+    const placed = placedPackets(d, o);
+    if (left.length) {
+      (box.querySelector('.pkundo') || table).insertAdjacentHTML('beforebegin', `
+    <div class="pkstaged pklib pkhalves">
+      <div class="pkstagedhead"><span class="muted">Halves</span></div>
+      ${left.map((x, i) => `<span class="chip" draggable="true" data-half="${i}">${esc(x.label)}</span>`).join('')}
+    </div>`);
+      box.querySelectorAll('[data-half]').forEach((c) => {
+        c.ondragstart = (e) => e.dataTransfer.setData('text/plain', 'half:' + c.dataset.half);
+      });
+      // packetsui.js's own drop handlers pass over a half
+      table.querySelectorAll('tr.slot[data-round]').forEach((tr) => {
+        tr.addEventListener('drop', (e) => { const x = droppedHalf(e, left); if (x) placeHalf(x, Number(tr.dataset.round), o); });
+      });
+      const tbdrop = box.querySelector('#tbdrop');
+      if (tbdrop) {
+        tbdrop.addEventListener('drop', async (e) => {
+          const x = droppedHalf(e, left);
+          if (!x) return;
+          try {
+            const p = await o.packetFile(x.key);
+            const [from, to] = partRange(x.half, (p.tossups || []).length);
+            const half = { tossups: (p.tossups || []).slice(from, to), bonuses: (p.bonuses || []).slice(from, to) };
+            if (await o.addExtras(x.label + '.json', JSON.stringify(half))) await o.refresh();
+          } catch (err) { h.say(err.message, true); }
+        });
+      }
+    }
+    // the chips above take a placed packet back; with none showing, the
+    // upload buttons' row is covered by a drop area while one is dragged
+    // (over it, not added above the rounds: the rows must not move under the pointer)
+    const bar = box.querySelector('.pkbar');
+    if (!box.querySelector('.pkstaged') && bar) {
+      bar.insertAdjacentHTML('beforeend', '<div class="pkback" hidden><span class="muted">Drop here to take it off</span></div>');
+      const back = box.querySelector('.pkback');
+      box.querySelectorAll('[data-move], [data-tbmove]').forEach((el) => {
+        el.addEventListener('dragstart', () => { back.hidden = false; });
+        el.addEventListener('dragend', () => { back.hidden = true; });
+      });
+    }
+    box.querySelectorAll('.pkstaged, .pkback').forEach((zone) => {
+      zone.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/plain')) { e.preventDefault(); zone.classList.add('dragover'); } });
+      zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+      zone.addEventListener('drop', (e) => {
+        zone.classList.remove('dragover');
+        const m = /^round:(\d+)$/.exec(e.dataTransfer.getData('text/plain'));
+        const p = m && placed.find((x) => x.round === Number(m[1]));
+        if (!p) return;
+        e.preventDefault();
+        takeOff(p, placed, o);
+      });
+    });
+    // ▾ and right-click: one menu
+    const menuFor = (round, e) => {
+      const p = placed.find((x) => x.round === round);
+      if (!p) return;
+      // the row reading the packet's other half, if one does
+      const other = p.part === 'whole' ? null : placed.find((x) => x.key === p.key && x.round !== round && x.part !== 'whole' && x.part !== p.part);
+      const part = (fn) => () => write((_, dd) => fn(dd)).then(() => h.render()).catch((err) => h.say(err.message, true));
+      const items = [];
+      if (S()) {
+        // the row keeps the half picked; the other waits as a chip
+        if (p.part === 'whole') {
+          items.push(['Split into first half', part((dd) => setPart(dd, round, 'first'))]);
+          items.push(['Split into second half', part((dd) => setPart(dd, round, 'second'))]);
+        }
+        else {
+          items.push(['Whole packet', part((dd) => setPart(dd, round, 'whole'))]);
+          items.push(['Swap halves', part((dd) => { setPart(dd, round, p.part === 'first' ? 'second' : 'first'); if (other) setPart(dd, other.round, p.part); })]);
+        }
+      }
+      items.push(['Remove from ' + slotLabel(round), () => takeOff(p, placed, o)]);
+      openMenu(e, items);
+    };
+    table.querySelectorAll('[data-pkmenu]').forEach((btn) => {
+      btn.onclick = (e) => { e.stopPropagation(); const r = btn.getBoundingClientRect(); menuFor(Number(btn.dataset.pkmenu), { clientX: r.left, clientY: r.bottom + 4 }); };
+    });
+    table.querySelectorAll('tr.slot.has[data-round], tr.tbpkrow.has[data-tbslot]').forEach((tr) => {
+      tr.oncontextmenu = (e) => {
+        const round = tr.dataset.tbslot ? TB_BASE + Number(tr.dataset.tbslot) : Number(tr.dataset.round);
+        if (!placed.some((x) => x.round === round)) return;
+        e.preventDefault();
+        menuFor(round, e);
       };
     });
   }
@@ -817,6 +982,28 @@ export function makeDeciders(h) {
     // tiebreaker packets after the prelims; after the playoffs (the Finals' ties)
     hold: () => packets('pre'), holdFinals: () => packets('fin'), packets,
     releaseHtml, chips, pending, autoRelease, tbCount: () => (S() ? tbsInUse().length : 0) };
+}
+
+// A small menu at the pointer ([[label, fn]]), gone on a pick, a click
+// elsewhere, Escape or a scroll.
+function openMenu(e, items) {
+  document.querySelectorAll('.pkmenu').forEach((m) => m.remove());
+  const m = document.createElement('div');
+  m.className = 'pkmenu';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = items.map(([label], i) => `<button role="menuitem" data-mi="${i}">${esc(label)}</button>`).join('');
+  document.body.append(m);
+  const x = Math.min(e.clientX, innerWidth - m.offsetWidth - 8), y = Math.min(e.clientY, innerHeight - m.offsetHeight - 8);
+  m.style.left = Math.max(8, x) + 'px';
+  m.style.top = Math.max(8, y) + 'px';
+  const close = () => { m.remove(); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', key); removeEventListener('scroll', close, true); };
+  const away = (ev) => { if (!m.contains(ev.target)) close(); };
+  const key = (ev) => { if (ev.key === 'Escape') close(); };
+  document.addEventListener('mousedown', away, true);
+  document.addEventListener('keydown', key);
+  addEventListener('scroll', close, true);
+  m.querySelectorAll('[data-mi]').forEach((b) => { b.onclick = () => { close(); items[Number(b.dataset.mi)][1](); }; });
+  m.querySelector('button').focus();
 }
 
 /** The schedule editor's and the player page's block: deciders after their round, read-only. */

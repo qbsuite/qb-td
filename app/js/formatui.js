@@ -8,14 +8,17 @@ import { esc } from './api.js';
 import { GAME_FORMAT_OPTIONS, effectiveFormat, formatOverridesFrom, cleanOverrides,
   formatKey, parsePowersText, powersText } from './read_core.js';
 
-/** The control's markup; `open` = the customize panel is showing. */
-export function formatHtml(settings, open) {
+/** The control's markup; `open` = the customize panel is showing.
+    `unset`: the label of a first option meaning "no format here" (a set,
+    whose sites' TDs then pick their own). */
+export function formatHtml(settings, open, { unset = null } = {}) {
   const fmt = effectiveFormat(settings); // prefills the customize panel
+  const none = unset && !settings.gameFormat;
   return `
     <div class="row" style="margin-bottom:6px">
       <label class="row">Reader game format
-        <select id="gformat">${GAME_FORMAT_OPTIONS.map((o) =>
-          `<option value="${o.value}" ${o.value === formatKey(settings) ? 'selected' : ''}>${o.label}</option>`).join('')}
+        <select id="gformat">${unset ? `<option value="" ${none ? 'selected' : ''}>${esc(unset)}</option>` : ''}${GAME_FORMAT_OPTIONS.map((o) =>
+          `<option value="${o.value}" ${!none && o.value === formatKey(settings) ? 'selected' : ''}>${o.label}</option>`).join('')}
         </select>
       </label>
       ${Object.keys(cleanOverrides(settings.formatOverrides)).length ? '<span class="pill">Custom</span>' : ''}
@@ -62,6 +65,13 @@ export function wireFormat(box, { settings: current, save, say, refresh, onToggl
     } catch (e) { say(e.message, true); }
   };
   $('gformat').onchange = () => {
+    if (!$('gformat').value) {
+      const next = { ...current() };
+      delete next.gameFormat;
+      delete next.formatOverrides;
+      commit(next, 'Game format cleared');
+      return;
+    }
     // Always stored now: there is no "no format" option to fall back to,
     // and an absent key would read as the default preset rather than as
     // the one the TO just picked.

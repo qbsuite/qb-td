@@ -17,7 +17,7 @@
 //             buzzpoints routes the TO switches on: qpacket for rounds
 //             all rooms have finished, qtiebreakers once links close.
 // Question sets add three more on the same idiom (see "question sets"):
-//   /s/*      — a set editor's API; the set link lives a year (SET_TTL).
+//   /s/*      — a set editor's API; the set link lives two years (SET_TTL).
 //   /i/*      — a mirror invite: the editor mints one per mirror, and the
 //               TD who starts it gets an ordinary /a/ tournament whose
 //               rounds are the set's packets.
@@ -97,9 +97,9 @@ const MAX_RULINGS = 500;                 // TD rulings per tournament
 const MAX_RULING_NOTE = 300;
 const MAX_RULINGS_JSON = 64 * 1024;
 // A set is mirrored for a season, not played in a day: its editor link
-// lives a year. What it guards is the packets and the power to mint
+// lives two years. What it guards is the packets and the power to mint
 // mirrors; every mirror it starts still runs on the 72h clocks above.
-const SET_TTL = 365 * 24 * 3600 * 1000;
+const SET_TTL = 2 * 365 * 24 * 3600 * 1000; // a set link lasts two years
 const SET_CREATE_PER_IP_DAY = 5;
 const SET_CREATE_GLOBAL_DAY = 50;
 const MAX_SET_MIRRORS = 200;
@@ -1011,7 +1011,8 @@ async function githubToken(env) {
 const GITHUB_TIMEOUT_MS = 15000;
 
 async function github(env, method, path, body, bearer) {
-  const res = await fetch('https://api.github.com' + path, {
+  // GITHUB_API_BASE: a local stand-in, for tests (e2e_alerts.js)
+  const res = await fetch((env.GITHUB_API_BASE || 'https://api.github.com') + path, {
     method,
     signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
     headers: {
@@ -2203,6 +2204,7 @@ function alertCreated(env, ctx, { what, name, slug, tid }) {
     link: tid ? publicLink(env, slug) : '`' + slug + '`',
   };
   ctx.waitUntil(tid ? setTournamentAlert(env, { id: tid, alert_msg: null }, alert) : postAlert(env, alert));
+  if (tid) ctx.waitUntil(refreshBoard(env));
 }
 
 // The TD pressed Start tournament: the setup week is over and the run
@@ -2212,7 +2214,7 @@ function alertStarted(env, ctx, t) {
   if (!alertsEnabled(env)) return;
   ctx.waitUntil(setTournamentAlert(env, t, {
     kind: 'started', name: t.name, status: 'Started', link: publicLink(env, t.slug),
-  }));
+  }).then(() => refreshBoard(env)));
 }
 
 // The hourly look for tournaments whose links have closed. A started one
@@ -2253,16 +2255,19 @@ async function alertWrapUps(env) {
       'SELECT s.name, m.host FROM set_mirrors m JOIN sets s ON s.id = m.set_id ' +
       'WHERE m.tournament_id = ?1 AND m.hidden = 0 ORDER BY m.id LIMIT 1'
     ).bind(t.id).all().then((r) => r.results[0] || null, () => null);
-    const archive = archiveUrl(env, t, set);
+    const archivable = t.published && n.games;
+    const issue = archivable ? await autoArchive(env, t, set) : null;
+    const archive = issue ? null : archiveUrl(env, t, set);
     await setTournamentAlert(env, t, {
-      kind: 'finished', name: t.name, status: 'Finished',
+      kind: 'finished', name: t.name, status: issue ? 'Finished, archiving' : 'Finished',
       link: t.published ? publicLink(env, t.slug) : '`' + t.slug + '` (public page off)',
       more: [
         [count(n.rooms, 'room'), count(n.games, 'game'), count(n.rounds, 'round')].join(', '),
-        t.published && n.games && !archive ? 'To archive: `node tools/archive.mjs add ' + t.slug
+        archivable && !issue && !archive ? 'To archive: `node tools/archive.mjs add ' + t.slug
           + (set ? ' --set "' + set.name + '"' + (set.host ? ' --site "' + set.host + '"' : '') : '') + '`' : null,
       ],
-      buttons: t.published && n.games && archive ? [{ label: 'Archive it', url: archive, emoji: '📦' }] : [],
+      buttons: issue ? [{ label: 'Archive issue', url: issue, emoji: '📦' }]
+        : archivable && archive ? [{ label: 'Archive it', url: archive, emoji: '📦' }] : [],
     });
   }
 }
@@ -2276,21 +2281,226 @@ async function alertWrapUps(env) {
 // question set, which fills in the set (the archive shows a set's sites
 // together) and the host the set's editor gave the mirror, as host and
 // site label both.
-export function archiveUrl(env, t, set = null) {
+function archiveRepo(env) {
   const repo = (env.ARCHIVE_REPO || '').trim();
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return null;
+  return /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : null;
+}
+function archiveIssueBody(t, set, auto = false) {
   const host = (set && set.host) || '';
-  const body = [
+  return [
     'slug: ' + t.slug,
     'date: ' + new Date(t.started).toISOString().slice(0, 10),
     'host: ' + host,
     'set: ' + ((set && set.name) || ''),
     'site: ' + host,
     '',
-    'Fill in the host if you know it, then submit to archive this tournament.',
+    auto ? 'Opened by qb-td when the tournament closed.'
+      : 'Fill in the host if you know it, then submit to archive this tournament.',
   ].join('\n');
+}
+export function archiveUrl(env, t, set = null) {
+  const repo = archiveRepo(env);
+  if (!repo) return null;
   return 'https://github.com/' + repo + '/issues/new?title='
-    + linkEnc('Archive ' + t.name) + '&body=' + linkEnc(body);
+    + linkEnc('Archive ' + t.name) + '&body=' + linkEnc(archiveIssueBody(t, set));
+}
+
+// Auto-archiving, for a set's sites only (their set, site, host and date
+// are all known; anything else waits for a person to press Archive): with
+// the ARCHIVE_TOKEN secret — a token with Issues: write on ARCHIVE_REPO,
+// belonging to someone the workflow lets archive (push access) — the
+// wrap-up opens the archive issue itself, and .github/workflows/archive.yml
+// takes it from there. Never a sim (DIR_HIDE_PREFIX). Answers the issue's
+// URL, or null (the alert then offers the button as before).
+const autoArchiveOn = (env) => Boolean(archiveRepo(env) && (env.ARCHIVE_TOKEN || '').trim());
+async function autoArchive(env, t, set) {
+  const repo = archiveRepo(env);
+  const token = (env.ARCHIVE_TOKEN || '').trim();
+  if (!set || !autoArchiveOn(env)) return null;
+  if (t.slug.startsWith(DIR_HIDE_PREFIX)) return null;
+  try {
+    const out = await github(env, 'POST', `/repos/${repo}/issues`,
+      { title: 'Archive ' + t.name, body: archiveIssueBody(t, set, true) }, token);
+    return out && typeof out.html_url === 'string' ? out.html_url : null;
+  } catch (e) {
+    console.log('auto-archive failed:', e.name);
+    return null;
+  }
+}
+
+/* The board: one message that lists the tournaments by phase — Setting
+   up, Running, Finished (the last BOARD_DAYS days) and, apart, Sims
+   (DIR_HIDE_PREFIX) — oldest first in each, so a tournament is found
+   without scrolling back through its alerts. Dates are Discord
+   timestamps, which each reader sees in their own time zone and which
+   keep themselves current ("closes in 3 days").
+
+   It changes when a tournament moves: created, started, finished. Then it
+   is posted afresh at the bottom of the channel (DISCORD_WEBHOOK, the
+   alerts' own) and the one before it deleted, like a tournament's alert,
+   so the channel holds one board and Discord notifies. What moved since
+   the last one is said above it ("Started: …") and marked ▶ on its line.
+   Nothing else reposts it — not games coming in, which is why a running
+   line shows when it closes rather than its round or games. The hourly
+   cron and each creation and start look; R2 (BOARD_KEY) keeps the posted
+   message's id and each tournament's phase in it, which is what the next
+   one compares against.
+
+   A finished tournament with a public page and games has an Archive link
+   beside it: WORKER_URL/go/archive/<slug>, which sends the reader on to
+   the pre-filled archive issue (archiveUrl) — the issue URL itself is too
+   long to repeat down the list. A set's site says "auto-archived" instead
+   when the wrap-up archives those itself (autoArchive). */
+
+const BOARD_KEY = 'alerts/board.json';
+const BOARD_DAYS = 14;
+// Discord: 4096 characters an embed's description, 6000 a message's
+// embeds, 2000 its text
+const BOARD_EMBED_MAX = 4000;
+const BOARD_TOTAL_MAX = 5600;
+const BOARD_CONTENT_MAX = 1800;
+
+function boardWebhook(env) {
+  return (env.DISCORD_WEBHOOK || '').trim();
+}
+
+// Markdown in a tournament's name is shown, not obeyed
+const mdEsc = (v) => String(v).replace(/[\\`*_~|[\]()<>#@:]/g, (c) => '\\' + c);
+
+const BOARD_CHANGE = { setup: 'New', running: 'Started', finished: 'Finished' };
+
+// The board for `rows` (refreshBoard's query) at `now`: {body, phases}.
+// `prev`: the phases the last board showed ({slug: phase}); a tournament
+// that is new to it, or in another phase, is a change. null: the first
+// board, nothing marked.
+export function boardBody(env, rows, now = Date.now(), prev = null) {
+  const ts = (ms, f = 'd') => `<t:${Math.floor(ms / 1000)}:${f}>`;
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  const PHASE_WORD = { setup: 'setting up', running: 'running', finished: 'finished' };
+  const workerUrl = (env.WORKER_URL || '').trim().replace(/\/+$/, '');
+  const goArchive = archiveRepo(env) && /^https?:\/\//.test(workerUrl) ? workerUrl + '/go/archive/' : null;
+  const phases = {};
+  const changes = { New: [], Started: [], Finished: [] };
+  const line = (t, phase, tagged, moved) => {
+    const closes = closesAt(t);
+    const link = t.published ? publicLink(env, t.slug) : null;
+    const name = link ? `[${mdEsc(t.name)}](${link})` : `**${mdEsc(t.name)}** \`${t.slug}\``;
+    const where = t.set_name ? ' · ' + mdEsc(t.set_name) + (t.site ? ': ' + mdEsc(t.site) : '') : '';
+    const archive = phase !== 'finished' || !t.published || !t.games || t.slug.startsWith(DIR_HIDE_PREFIX) ? ''
+      : t.set_name && t.site && autoArchiveOn(env) ? ' · auto-archived'
+        : goArchive ? ` · [Archive](${goArchive}${t.slug})` : '';
+    const detail = phase === 'setup' ? 'setup closes ' + ts(closes, 'R')
+      : phase === 'running' ? 'closes ' + ts(closes, 'R')
+        : plural(t.games, 'game') + archive;
+    return `${moved ? '**▶** ' : ''}${ts(t.started || t.created)} ${name}${where} · ${tagged ? PHASE_WORD[phase] + ' · ' : ''}${detail}`;
+  };
+  const phaseOf = (t) => (closesAt(t) > now ? (t.started ? 'running' : 'setup') : t.started ? 'finished' : null);
+  const sections = [
+    { key: 'setup', title: 'Setting up', color: ALERT_COLOR.created, lines: [] },
+    { key: 'running', title: 'Running', color: ALERT_COLOR.started, lines: [] },
+    { key: 'finished', title: `Finished (last ${BOARD_DAYS} days)`, color: ALERT_COLOR.finished, lines: [] },
+    { key: 'sims', title: 'Sims', color: ALERT_COLOR.unused, lines: [] },
+  ];
+  const by = Object.fromEntries(sections.map((x) => [x.key, x]));
+  for (const t of [...rows].sort((a, b) => (a.started || a.created) - (b.started || b.created))) {
+    const phase = phaseOf(t);
+    if (!phase) continue; // never started: not news
+    phases[t.slug] = phase;
+    // new to the board, or in another phase: what it became (a tournament
+    // first seen already running is "Started", not "New")
+    const moved = prev !== null && prev[t.slug] !== phase;
+    if (moved) changes[BOARD_CHANGE[phase]].push(t.name);
+    const sim = t.slug.startsWith(DIR_HIDE_PREFIX);
+    (sim ? by.sims : by[phase]).lines.push(line(t, phase, sim, moved));
+  }
+  // over Discord's limits: the oldest lines go first, finished and sims
+  // before anything still running
+  const size = () => sections.reduce((n, x) => n + x.lines.join('\n').length + x.title.length + 40, 0);
+  for (const x of sections) x.dropped = 0;
+  for (const key of ['sims', 'finished', 'setup', 'running']) {
+    const x = by[key];
+    while (x.lines.length && (size() > BOARD_TOTAL_MAX || x.lines.join('\n').length > BOARD_EMBED_MAX)) {
+      x.lines.shift();
+      x.dropped++;
+    }
+  }
+  let content = Object.entries(changes).filter(([, names]) => names.length)
+    .map(([word, names]) => `**${word}:** ${names.map(mdEsc).join(', ')}`).join('\n');
+  if (content.length > BOARD_CONTENT_MAX) content = content.slice(0, BOARD_CONTENT_MAX).replace(/[,\s][^,\n]*$/, '') + ' …';
+  return {
+    phases,
+    body: {
+      ...(content ? { content } : {}),
+      // the names above are text: nobody is pinged by one
+      allowed_mentions: { parse: [] },
+      embeds: sections.map((x) => ({
+        title: `${x.title} (${x.lines.length + x.dropped})`,
+        color: x.color,
+        description: [x.dropped ? `+${x.dropped} older` : null, ...x.lines].filter(Boolean).join('\n') || 'None',
+      })),
+    },
+  };
+}
+
+async function refreshBoard(env) {
+  const url = boardWebhook(env);
+  if (!url) return;
+  try {
+    const now = Date.now();
+    const { results } = await env.DB.prepare(
+      'SELECT t.id, t.slug, t.name, t.created, t.started, t.closes_at, t.published, ' +
+      's.name AS set_name, m.name AS site, ' +
+      "(SELECT COUNT(*) FROM files f WHERE f.tournament_id = t.id AND f.kind IN ('qbj', 'combined') AND f.error IS NULL) AS games " +
+      'FROM tournaments t LEFT JOIN sets s ON s.id = t.set_id ' +
+      'LEFT JOIN set_mirrors m ON m.tournament_id = t.id AND m.revoked = 0 AND m.hidden = 0 ' +
+      `WHERE ${closesSql('t.')} > ?1 ORDER BY t.id`
+    ).bind(now - BOARD_DAYS * 86400000).all();
+    const keptObj = await env.DATA.get(BOARD_KEY);
+    const kept = (keptObj && await keptObj.json().catch(() => null)) || {};
+    const prev = kept.phases && typeof kept.phases === 'object' ? kept.phases : null;
+    const { body, phases } = boardBody(env, results, now, prev);
+    // only a tournament moving reposts it (or a board never posted)
+    const same = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
+    const oldId = kept.id && /^\d{5,25}$/.test(String(kept.id)) ? String(kept.id) : null;
+    if (oldId && same(prev, phases)) return;
+    const call = (method, id, payload) => {
+      const u = new URL(url);
+      if (id) u.pathname += '/messages/' + id; else u.searchParams.set('wait', 'true');
+      return fetch(u, {
+        method, headers: payload ? { 'Content-Type': 'application/json' } : {},
+        body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(ALERT_TIMEOUT_MS),
+      });
+    };
+    const res = await call('POST', null, body);
+    if (!res.ok) { console.log('board rejected (' + res.status + ')'); return; }
+    const id = String((await res.json()).id);
+    // two looks at once (a creation and the cron): the first to record its
+    // board keeps it, and the other takes its own back down
+    const put = await env.DATA.put(BOARD_KEY, JSON.stringify({ id, phases }), {
+      httpMetadata: { contentType: 'application/json' },
+      onlyIf: keptObj ? { etagMatches: keptObj.etag } : { etagDoesNotMatch: '*' },
+    }).catch(() => null);
+    if (!put) { await call('DELETE', id); return; }
+    if (oldId) await call('DELETE', oldId);
+  } catch (e) {
+    // the name only: an "Invalid URL" message quotes the webhook
+    console.log('board failed:', e.name);
+  }
+}
+
+// GET /go/archive/:slug — the board's Archive link: on to the pre-filled
+// archive issue for a published tournament (what the Finished alert's
+// button opens). Everything it fills in is on the public page already.
+async function goArchive(env, slug) {
+  const t = await env.DB.prepare('SELECT id, slug, name, started FROM tournaments WHERE slug = ?1 AND published = 1').bind(slug).first();
+  if (!t || !t.started) return err(env, 404, 'not found');
+  const set = await env.DB.prepare(
+    'SELECT s.name, m.host FROM set_mirrors m JOIN sets s ON s.id = m.set_id ' +
+    'WHERE m.tournament_id = ?1 AND m.hidden = 0 ORDER BY m.id LIMIT 1'
+  ).bind(t.id).first();
+  const to = archiveUrl(env, t, set || null);
+  if (!to) return err(env, 404, 'not found');
+  return new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'no-store' } });
 }
 
 // encodeURIComponent, and parentheses too, which it leaves: one in a name
@@ -2662,6 +2872,9 @@ async function getTournament(env, t, ctx) {
       set: sets.results[0] ? {
         slug: sets.results[0].slug, name: sets.results[0].name, published: sets.results[0].published,
         lock_buzz: mirrorBuzzLocked(sets.results[0].settings),
+        locks: setLocks(sets.results[0].settings),
+        // the set's MODAQ settings, which this mirror's TD can't change
+        format: !!setSettingsObj(sets.results[0].settings).gameFormat,
       } : null,
     },
     set_packets: setPackets.results,
@@ -2745,12 +2958,28 @@ async function updateTournament(request, env, t) {
     // deploy (want != hash) drops it. On is the tick's rebuild's job.
     if (!body.published && liveEnabled(env)) sets.push('live_want = NULL');
   }
+  // A set with MODAQ settings of its own decides its mirrors' (pushSetFormat):
+  // whatever the TD's copy says, the set's go back in
+  // and a set that has cleared its sites (Set is clear) lets
+  // scoresheets and buzzpoints on without a password of the TD's
+  let setKeyed = false;
+  if (t.set_id && body.settings && typeof body.settings === 'object') {
+    const row = await env.DB.prepare('SELECT settings FROM sets WHERE id = ?1').bind(t.set_id).first();
+    const ss = setSettingsObj(row && row.settings);
+    const sl = setLocks(ss);
+    setKeyed = sl.statsOpen === 'on';
+    if (ss.gameFormat) {
+      body.settings = { ...body.settings, gameFormat: ss.gameFormat };
+      if (ss.formatOverrides) body.settings.formatOverrides = ss.formatOverrides;
+      else delete body.settings.formatOverrides;
+    }
+  }
   // A hub's save that says what its copy was (settings_base, rulings_prev)
   // lands on what is stored now: updateGuarded, below. Without either, the
   // request's whole object is stored, as it always was.
   if ((body.settings !== undefined && body.settings_base !== undefined)
     || (body.rulings !== undefined && body.rulings_prev !== undefined)) {
-    return updateGuarded(env, t, body, sets, binds);
+    return updateGuarded(env, t, body, sets, binds, setKeyed);
   }
   if (body.settings !== undefined) {
     if (typeof body.settings !== 'object' || body.settings === null) return err(env, 400, 'bad settings');
@@ -2762,7 +2991,7 @@ async function updateTournament(request, env, t) {
     const key = body.settings.buzz;
     const hasKey = Boolean(key && typeof key.hash === 'string' && key.hash);
     if ((body.settings.scoresheets === true || (key && key.mode === 'password')) && !hasKey
-      && body.settings.statsOpen !== true) {
+      && body.settings.statsOpen !== true && !setKeyed) {
       return err(env, 400, 'set a password first');
     }
     sets.push('settings = ?'); binds.push(s);
@@ -2832,7 +3061,7 @@ async function updateTournament(request, env, t) {
 // holds what was read; a write in the moment between makes it read the
 // row again and merge once more, three tries in all. The password rule,
 // buzz_wrap and the open key follow what is stored, made once each.
-async function updateGuarded(env, t, body, sets, binds) {
+async function updateGuarded(env, t, body, sets, binds, setKeyed = false) {
   const id = t.id;
   const mine = body.settings;
   const sBase = mine !== undefined ? body.settings_base : undefined;
@@ -2883,7 +3112,7 @@ async function updateGuarded(env, t, body, sets, binds) {
       const key = settings.buzz;
       const hasKey = Boolean(key && typeof key.hash === 'string' && key.hash);
       if ((settings.scoresheets === true || (key && key.mode === 'password')) && !hasKey
-        && settings.statsOpen !== true) {
+        && settings.statsOpen !== true && !setKeyed) {
         return refuse(400, 'set a password first');
       }
       s.push('settings = ?'); b.push(text);
@@ -3568,6 +3797,9 @@ async function pubCats(env, slug) {
 }
 
 async function uploadPacket(request, url, env, t) {
+  // a set's site plays the set's packets: a fix is the editors' to upload,
+  // so every site gets it and the set's stats stay one set of questions
+  if (t.set_id) return err(env, 403, 'this tournament plays its set\'s packets: ask the set\'s editors to upload a fix');
   const id = t.id;
   const round = Number(url.searchParams.get('round'));
   if (!Number.isInteger(round) || round < 1 || round > 999) return err(env, 400, 'bad round');
@@ -3579,7 +3811,13 @@ async function uploadPacket(request, url, env, t) {
   if (!body.byteLength) return err(env, 400, 'empty body');
   if (body.byteLength > MAX_PACKET) return err(env, 413, 'packet too large');
 
-  const key = `t/${id}/packet/${round}/${filename}`;
+  let key = `t/${id}/packet/${round}/${filename}`;
+  // another round reading this very blob (a move, or a packet split in
+  // halves across two rounds) keeps it: the new file goes beside it
+  const { results: shared } = await env.DB.prepare(
+    'SELECT 1 AS ok FROM rounds WHERE tournament_id = ?1 AND packet_r2_key = ?2 AND number != ?3 LIMIT 1'
+  ).bind(id, key, round).all();
+  if (shared.length) key = `t/${id}/packet/${round}/${Date.now().toString(36)}-${filename}`;
   // encrypted at rest; category extraction below reads the plaintext body
   // (and for a .docx keeps YAPP's parse of it, for every later reader)
   const stored = await putBlob(env, key, body,
@@ -3612,7 +3850,8 @@ async function movePacket(request, env, t) {
   const from = Number(body && body.from);
   const to = Number(body && body.to);
   if (![from, to].every((n) => Number.isInteger(n) && n >= 1 && n <= 999) || from === to) return err(env, 400, 'bad rounds');
-  if (t.set_id) return err(env, 400, 'a question set\'s rounds cannot be moved');
+  // a set's site moves its packets too: a fix its editors upload finds the
+  // packet by its key wherever it sits (mirrorsOpenFor), not by round
   const { results } = await env.DB.prepare(
     'SELECT number, packet_r2_key, packet_name FROM rounds WHERE tournament_id = ?1 AND number IN (?2, ?3)'
   ).bind(t.id, from, to).all();
@@ -3636,6 +3875,61 @@ async function movePacket(request, env, t) {
     await maybeAdvance(env, t.id);
   }
   return json(env, { from, to, swapped: Boolean(b) });
+}
+
+// POST /a/:secret/packets/copy {from, to}: round `to` reads the packet
+// round `from` reads (the same blob, its categories with it), for a packet
+// played in halves on two rounds. Tiebreaker packets are rounds past
+// TB_ROUND, so either end may be one. Refused once `to` has a game.
+async function copyPacket(request, env, t) {
+  let body;
+  try { body = await request.json(); } catch (e) { return err(env, 400, 'bad json'); }
+  const from = Number(body && body.from);
+  const to = Number(body && body.to);
+  if (![from, to].every((n) => Number.isInteger(n) && n >= 1 && n <= 999) || from === to) return err(env, 400, 'bad rounds');
+  const [{ results }, { results: played }] = await Promise.all([
+    env.DB.prepare('SELECT packet_r2_key, packet_name FROM rounds WHERE tournament_id = ?1 AND number = ?2').bind(t.id, from).all(),
+    env.DB.prepare("SELECT 1 AS ok FROM files WHERE tournament_id = ?1 AND round = ?2 AND kind IN ('qbj', 'combined') AND error IS NULL LIMIT 1").bind(t.id, to).all(),
+  ]);
+  if (!results.length) return err(env, 404, 'no packet in round ' + from);
+  if (played.length) return err(env, 409, (to > TB_ROUND ? 'Tiebreaker ' + (to - TB_ROUND) : 'Round ' + to) + ' already has games');
+  const a = results[0];
+  // served resets as chooseSetPacket's does: nobody here was handed this one in `to`
+  await env.DB.prepare(
+    'INSERT INTO rounds (tournament_id, number, packet_r2_key, packet_name) VALUES (?1, ?2, ?3, ?4) ' +
+    'ON CONFLICT(tournament_id, number) DO UPDATE SET packet_name = ?4, ' +
+    'served = CASE WHEN packet_r2_key = ?3 THEN served ELSE 0 END, packet_r2_key = ?3'
+  ).bind(t.id, to, a.packet_r2_key, a.packet_name).run();
+  const cur = await env.DATA.get(`t/${t.id}/catmap.json`);
+  const map = cur ? await cur.json().catch(() => null) : null;
+  await updateCatmap(env, t.id, to, (map && map.rounds && map.rounds[String(from)]) || null);
+  await dropBuzzRounds(env, t.id, [to]);
+  await markPub(env, t.id);
+  if (to === t.current_round + 1
+    || (t.bracket_rounds !== null && t.bracket_rounds !== undefined && to > t.current_round)) {
+    await maybeAdvance(env, t.id);
+  }
+  return json(env, { from, to });
+}
+
+// POST /a/:secret/packets/clear {round}: round (or tiebreaker slot) reads
+// no packet. The file stays where it is: another round may read it, and the
+// hub keeps a copy of the TD's own as a staged chip. Refused once the round
+// has a game, which was read from what is there.
+async function clearPacket(request, env, t) {
+  let body;
+  try { body = await request.json(); } catch (e) { return err(env, 400, 'bad json'); }
+  const round = Number(body && body.round);
+  if (!Number.isInteger(round) || round < 1 || round > 999) return err(env, 400, 'bad round');
+  const { results: played } = await env.DB.prepare(
+    "SELECT 1 AS ok FROM files WHERE tournament_id = ?1 AND round = ?2 AND kind IN ('qbj', 'combined') AND error IS NULL LIMIT 1"
+  ).bind(t.id, round).all();
+  if (played.length) return err(env, 409, (round > TB_ROUND ? 'Tiebreaker ' + (round - TB_ROUND) : 'Round ' + round) + ' already has games');
+  await env.DB.prepare('DELETE FROM rounds WHERE tournament_id = ?1 AND number = ?2').bind(t.id, round).run();
+  await updateCatmap(env, t.id, round, null);
+  await dropBuzzRounds(env, t.id, [round]);
+  await markPub(env, t.id);
+  return json(env, { round });
 }
 
 // Swap two rounds' entries in the category map (a missing one swaps as
@@ -3704,12 +3998,15 @@ async function putOver(env, key, body, opts, base) {
 async function adminDownload(url, env, t) {
   const key = url.searchParams.get('key') || '';
   // Ownership boundary: only this tournament's prefix is reachable —
-  // plus, on a set's mirror, the set packets its own rounds point at.
+  // plus, on a set's mirror, the set's packets.
   if (!key.startsWith(`t/${t.id}/`)) {
+    // any of the set's packets: the site may put it on a round or split
+    // it into Extras (the hub's set packet chips), and it holds the set's
+    // key to read them all anyway
     const { results } = t.set_id && key.startsWith(`s/${t.set_id}/packet/`)
       ? await env.DB.prepare(
-        'SELECT 1 AS ok FROM rounds WHERE tournament_id = ?1 AND packet_r2_key = ?2'
-      ).bind(t.id, key).all()
+        'SELECT 1 AS ok FROM set_packets WHERE set_id = ?1 AND r2_key = ?2'
+      ).bind(t.set_id, key).all()
       : { results: [] };
     if (!results.length) return err(env, 403, 'bad key');
   }
@@ -4695,7 +4992,7 @@ async function bucketUpload(request, url, env, secret, ctx = null) {
   }
   // the upload that finishes a round makes its buzzpoints file (buzzpoints
   // packets as static files); never at the upload's expense
-  if (!error && b.ckey && /"buzz"|"statsOpen"/.test(b.settings || '')) {
+  if (!error && b.ckey && (b.set_id || /"buzz"|"statsOpen"/.test(b.settings || ''))) {
     try {
       const t = await buzzRow(env, b.tournament_id);
       if (t && buzzConfig(t) && await roundDone(env, t, round)) await publishBuzzRounds(env, t, b.ckey, [round]);
@@ -5032,23 +5329,51 @@ async function getPublishedTournament(env, slug) {
 
 const MIN_BUZZ_ITERS = 100000;
 
-// A set's editors may not want question text shown anywhere while later
-// mirrors are still to play: settings.lockMirrorBuzz on the SET switches
-// its mirrors' own buzzpoints off, whatever their TDs have configured.
+// A set's editors choose some of its mirrors' player-page settings for
+// them: settings.locks on the SET, {buzz, sheets, catStats}, each 'on' or
+// 'off' (absent: the mirror's TD picks). They are applied when a mirror's
+// settings are read (tournamentSettings, buzzConfig), never written into
+// the mirror, so taking a lock off gives the TD back what they had chosen.
+// The older settings.lockMirrorBuzz is locks.buzz 'off'. Buzzpoints and
+// scoresheets locked on still sit behind the mirror TD's own password.
+//
+// The password's other way out is the set's, not the TD's: a mirror's TD
+// can't switch the password off (statsOpen), and the set's "Set is
+// clear" (settings.clear) switches it off on every mirror at once —
+// for a set nobody will play again. setLocks reports it as statsOpen,
+// 'on' or 'off', on every mirror. The Worker then opens finished rounds
+// through the set's own open copy of its key (openContentKey).
+const SET_LOCK_KEYS = ['buzz', 'sheets', 'catStats'];
+function setSettingsObj(setSettings) {
+  try { return (typeof setSettings === 'string' ? JSON.parse(setSettings || '{}') : setSettings) || {}; } catch (e) { return {}; }
+}
+function setLocks(setSettings) {
+  const x = setSettingsObj(setSettings);
+  const given = x.locks && typeof x.locks === 'object' ? x.locks : {};
+  const out = {};
+  for (const k of SET_LOCK_KEYS) if (given[k] === 'on' || given[k] === 'off') out[k] = given[k];
+  if (x.lockMirrorBuzz && !out.buzz) out.buzz = 'off';
+  out.statsOpen = x.clear === true ? 'on' : 'off';
+  return out;
+}
+export { setLocks as setLocksForTest };
 function mirrorBuzzLocked(setSettings) {
-  try { return Boolean((JSON.parse(setSettings || '{}') || {}).lockMirrorBuzz); } catch (e) { return false; }
+  return setLocks(setSettings).buzz === 'off';
 }
 
 // `t` is any row with a settings column — a tournament or a set. A
 // tournament row from getPublishedTournament carries its set's settings
 // (set_settings), which can veto the tournament's own.
 function buzzConfig(t) {
-  if (t.set_settings && mirrorBuzzLocked(t.set_settings)) return null;
+  const lock = t.set_settings ? setLocks(t.set_settings).buzz : null;
+  if (lock === 'off') return null;
   if (statsOpen(t)) {
-    const on = (tournamentSettings(t).buzz || {}).mode === 'password';
+    const on = lock === 'on' || (tournamentSettings(t).buzz || {}).mode === 'password';
     return on ? OPEN_STATS : null;
   }
   const b = statsKey(t);
+  // locked on: behind the TD's password, whatever their own switch says
+  if (lock === 'on') return b ? { ...b, mode: 'password' } : null;
   return b && b.mode === 'password' ? b : null;
 }
 
@@ -5060,12 +5385,22 @@ function buzzConfig(t) {
 // keeps its mirrors' buzzpoints off (mirrorBuzzLocked above).
 const OPEN_STATS = Object.freeze({ open: true, mode: 'open' });
 const OPEN_KEY = (tid) => `t/${tid}/open-key.json`;
+const SET_OPEN_KEY = (sid) => `s/${sid}/open-key.json`;
 // OPEN_KEY_SECRET (a Worker secret) locks the stored copy, so the copy alone
 // opens nothing; the fallback only serves local development.
 const openSecret = (env) => env.OPEN_KEY_SECRET || 'qbtd-stats-open';
 // The content key the TD left for "No password" (saved with the setting),
 // or null when there's none — set the option again to make one.
 async function openContentKey(env, t) {
+  // a set that locks No password on: its own open copy, then the mirror's key
+  if (t.set_id && t.set_settings && setLocks(t.set_settings).statsOpen === 'on') {
+    try {
+      const so = await env.DATA.get(SET_OPEN_KEY(t.set_id));
+      const sx = so ? await so.json().catch(() => null) : null;
+      if (!sx || typeof sx.wrap !== 'string') return null;
+      return await mirrorContentKey(env, await unwrapKey(openSecret(env), 'open', sx.wrap), t.set_id, t.id);
+    } catch (e) { return null; }
+  }
   const obj = await env.DATA.get(OPEN_KEY(t.id));
   const x = obj ? await obj.json().catch(() => null) : null;
   if (!x || typeof x.wrap !== 'string') return null;
@@ -5091,8 +5426,17 @@ function statsKey(t) {
   return null;
 }
 
+// A row that carries its set's settings (set_settings: the public routes,
+// the cron, the live publisher) reads them with the set's locks applied.
 function tournamentSettings(t) {
-  try { return JSON.parse(t.settings) || {}; } catch (e) { return {}; }
+  let s;
+  try { s = JSON.parse(t.settings) || {}; } catch (e) { s = {}; }
+  if (!t.set_settings) return s;
+  const l = setLocks(t.set_settings);
+  if (l.sheets) s.scoresheets = l.sheets === 'on';
+  if (l.catStats) s.catStats = l.catStats === 'on';
+  if (l.statsOpen) s.statsOpen = l.statsOpen === 'on';
+  return s;
 }
 
 // Scoresheets on the public Scoreboard: the TD's switch, and only ever
@@ -5384,23 +5728,37 @@ async function buzzGate(request, env, b) {
   return null;
 }
 
-// A gated packet, decrypted with the key the verified token unwraps from
-// `wrap` (buzz_wrap, written when the password was set). `holderOf` turns
-// that key into blobKey's holder. A missing or mismatched wrap means the
-// password was set by a client that never sent the token — setting it
-// again repairs it.
-async function gatedPacket(request, env, obj, key, name, wrap, holderOf, open = null, half = null) {
+// The content key a verified token opens: buzz_wrap, written when the
+// password was set. Throws when there is none.
+async function buzzContentKey(env, request, t) {
+  if (!t.buzz_wrap) throw new Error('no wrap');
+  return unwrapKey((request.headers.get('Authorization') || '').slice(5), 'buzz', t.buzz_wrap);
+}
+// A mirror's content key through its set's (raw bytes), or a throw.
+async function mirrorContentKey(env, setKey, sid, tid) {
+  const row = await env.DB.prepare(
+    'SELECT mirror_key_enc FROM set_mirrors WHERE set_id = ?1 AND tournament_id = ?2'
+  ).bind(sid, tid).first();
+  if (!row || !row.mirror_key_enc) throw new Error('no mirror key');
+  return b64ToBytes(await decField(setKey, row.mirror_key_enc));
+}
+
+// A gated packet, decrypted with the key `opener` answers for the verified
+// token (buzzContentKey: buzz_wrap, written when the password was set).
+// `holderOf` turns that key into blobKey's holder. An opener that throws
+// means the password was set by a client that never sent the token —
+// setting it again repairs it.
+async function gatedPacket(request, env, obj, key, name, opener, holderOf, open = null, half = null) {
   let rawKey = null;
   // no password (statsOpen): the key the TD left for it opens the packet
   if (open && blobEnc(obj)) {
     const ckey = await openContentKey(env, open);
     if (!ckey) return err(env, 409, 'packets locked — choose No password again in the hub');
-    rawKey = await blobKey(holderOf(ckey), key);
+    rawKey = await blobKey(await holderOf(ckey), key);
   } else if (blobEnc(obj)) {
-    if (!wrap) return err(env, 409, 'packets locked — set the buzzpoints password again');
     try {
-      const unwrapped = await unwrapKey((request.headers.get('Authorization') || '').slice(5), 'buzz', wrap);
-      rawKey = await blobKey(holderOf(unwrapped), key);
+      const unwrapped = await opener();
+      rawKey = await blobKey(await holderOf(unwrapped), key);
     } catch (e) {
       return err(env, 409, 'packets locked — set the buzzpoints password again');
     }
@@ -5606,7 +5964,7 @@ async function pubQPacket(request, url, env, slug) {
   if (!obj) return err(env, 404, 'packet missing');
   // the token opens the tournament's key; on a mirror that opens the set's
   return gatedPacket(request, env, obj, results[0].packet_r2_key, results[0].packet_name,
-    t.buzz_wrap, (ckey) => ({ ckey, set_key_enc: t.set_key_enc }), b.open ? t : null,
+    () => buzzContentKey(env, request, t), (ckey) => ({ ckey, set_key_enc: t.set_key_enc }), b.open ? t : null,
     ['first', 'second'].includes(part) ? part : null);
 }
 
@@ -5628,7 +5986,7 @@ async function pubUnlock(request, env, slug, ctx) {
   const b = buzzConfig(t);
   if (!b || b.open || !t.buzz_wrap) return json(env, { ok: true });
   let ckey;
-  try { ckey = await unwrapKey((request.headers.get('Authorization') || '').slice(5), 'buzz', t.buzz_wrap); }
+  try { ckey = await buzzContentKey(env, request, t); }
   catch (e) { return json(env, { ok: true }); }
   const bkey = await buzzReadKey(env, t, ckey);
   const work = buzzDoneRounds(env, t).then((done) => publishBuzzRounds(env, t, ckey, done))
@@ -5654,7 +6012,7 @@ async function pubQTiebreakers(request, url, env, slug) {
   const obj = await env.DATA.get(key);
   if (!obj) return err(env, 404, 'no tiebreakers read');
   return gatedPacket(request, env, obj, key, 'tiebreakers.json',
-    t.buzz_wrap, (ckey) => ({ ckey, set_key_enc: t.set_key_enc }), b.open ? t : null);
+    () => buzzContentKey(env, request, t), (ckey) => ({ ckey, set_key_enc: t.set_key_enc }), b.open ? t : null);
 }
 
 // The /pub/:slug body. Served fresh on every page load or refresh: the
@@ -5969,7 +6327,7 @@ async function pubRoster(env, slug) {
    mirror collects come back as set-wide stats, category stats and
    buzzpoints.
 
-   Lifetimes. The set link lives a year (SET_TTL) — it is mirrored for a
+   Lifetimes. The set link lives two years (SET_TTL) — it is mirrored for a
    season. Nothing else changes clocks: an invite is NOT a tournament. It
    is a one-time, revocable credential the editor can mint weeks ahead.
    The TD either starts it when the event is close — which creates an
@@ -6062,9 +6420,14 @@ function setClosed(s) {
 async function createSet(request, env, ctx) {
   let body;
   try { body = await request.json(); } catch (e) { return err(env, 400, 'bad json'); }
-  const slug = cleanSlug(body.slug);
   const name = cleanName(body.name);
-  const bad = slugNameError(slug, name);
+  if (!name) return err(env, 400, 'name required');
+  // the home page sends no URL name: it comes from the set's name, moving on
+  // to -2, -3… when taken (as a site's does, startInvite). One sent is kept as is.
+  const own = cleanSlug(body.slug) !== '';
+  let base = own ? cleanSlug(body.slug) : slugOf(name);
+  if (!own && slugNameError(base, name)) base = 'set-' + randToken(8).toLowerCase();
+  const bad = slugNameError(base, name);
   if (bad) return err(env, bad.status, bad.message);
 
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
@@ -6078,19 +6441,25 @@ async function createSet(request, env, ctx) {
   const adminSecret = randToken();
   const created = Date.now();
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
-  try {
-    const out = await env.DB.prepare(
-      'INSERT INTO sets (slug, name, admin_secret, admin_wrap, creator_ip, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
-    ).bind(slug, name, await secretHash(adminSecret), await wrapKey(adminSecret, 'set', rawKey),
-      ip, created).run();
-    alertCreated(env, ctx, { what: 'set', name, slug });
-    return json(env, {
-      id: out.meta.last_row_id, slug, name,
-      admin_secret: adminSecret, closes: created + SET_TTL,
-    });
-  } catch (e) {
-    return err(env, 409, 'that URL name is already taken');
+  const [hash, wrap] = [await secretHash(adminSecret), await wrapKey(adminSecret, 'set', rawKey)];
+  for (let i = 1; i <= (own ? 1 : 20); i++) {
+    const slug = i === 1 ? base : `${base.slice(0, 40 - String(i).length - 1).replace(/-+$/, '')}-${i}`;
+    if (slugNameError(slug, name)) continue;
+    try {
+      const out = await env.DB.prepare(
+        'INSERT INTO sets (slug, name, admin_secret, admin_wrap, creator_ip, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
+      ).bind(slug, name, hash, wrap, ip, created).run();
+      alertCreated(env, ctx, { what: 'set', name, slug });
+      return json(env, {
+        id: out.meta.last_row_id, slug, name,
+        admin_secret: adminSecret, closes: created + SET_TTL,
+      });
+    } catch (e) {
+      // taken: the next number (anything else is not ours to retry)
+      if (!/UNIQUE/i.test(String(e && e.message))) throw e;
+    }
   }
+  return err(env, 409, 'that URL name is already taken');
 }
 
 // A leaked set link: same move as rotateAdmin. Invites and mirrors are
@@ -6112,7 +6481,8 @@ async function getSet(env, s, ctx) {
       'SELECT m.id, m.name, m.slug, m.host, m.event_date, m.invite_enc, m.created, m.revoked, m.hidden, m.started, ' +
       'm.tournament_id, m.mirror_key_enc IS NOT NULL AS files, t.slug AS t_slug, t.name AS t_name, ' +
       't.created AS t_created, t.started AS t_started, t.closes_at AS t_closes_at, t.current_round AS t_round, t.published AS t_published ' +
-      'FROM set_mirrors m LEFT JOIN tournaments t ON t.id = m.tournament_id WHERE m.set_id = ?1 ORDER BY m.id'
+      // a deleted site (deleteMirror) is revoked; it leaves the list
+      'FROM set_mirrors m LEFT JOIN tournaments t ON t.id = m.tournament_id WHERE m.set_id = ?1 AND m.revoked = 0 ORDER BY m.id'
     ).bind(s.id).all(),
     env.DB.prepare(
       "SELECT tournament_id, COUNT(*) AS n FROM files WHERE kind IN ('qbj', 'combined') AND error IS NULL " +
@@ -6124,8 +6494,10 @@ async function getSet(env, s, ctx) {
   ]);
   // same lazy backfill as a tournament's map: a parser bump re-reads the
   // stored packets, off the response path
-  const staleCats = !catsHead || (catsHead.customMetadata || {}).v !== CATMAP_VERSION;
-  if (staleCats && ctx && packets.results.some((r) => /\.json$/i.test(r.name))) {
+  // (a set with .docx packets, once: maps from before they were read carry no `docx` mark)
+  const staleCats = !catsHead || (catsHead.customMetadata || {}).v !== CATMAP_VERSION
+    || ((catsHead.customMetadata || {}).docx !== '1' && packets.results.some((r) => isDocx(r.name)));
+  if (staleCats && ctx && packets.results.some((r) => /\.(json|docx)$/i.test(r.name))) {
     ctx.waitUntil(rebuildSetCatmap(env, s));
   }
   const gamesBy = new Map(games.results.map((g) => [g.tournament_id, g.n]));
@@ -6164,10 +6536,12 @@ async function updateSet(request, env, s) {
   if (body.published !== undefined) {
     sets.push('published = ?'); binds.push(body.published ? 1 : 0);
   }
+  let next = null;
   if (body.settings !== undefined) {
     if (typeof body.settings !== 'object' || body.settings === null) return err(env, 400, 'bad settings');
-    const text = JSON.stringify(body.settings);
-    if (text.length > 4096) return err(env, 400, 'settings too large');
+    next = { ...body.settings };
+    const text = JSON.stringify(next);
+    if (text.length > SET_SETTINGS_MAX) return err(env, 400, 'settings too large');
     sets.push('settings = ?'); binds.push(text);
     // same one-time token handoff as updateTournament: hash and wrap move together
     if (typeof body.buzz_token === 'string' && body.buzz_token
@@ -6178,20 +6552,47 @@ async function updateSet(request, env, s) {
   }
   if (!sets.length) return err(env, 400, 'nothing to update');
   await env.DB.prepare(`UPDATE sets SET ${sets.join(', ')} WHERE id = ?`).bind(...binds, s.id).run();
+  const was = setLocks(s.settings);
+  const now = next ? setLocks(next) : was;
+  // Set is clear: the set leaves the Worker an open copy of its key
+  // (openContentKey), and takes it back the moment it is switched off
+  if (now.statsOpen === 'on' && was.statsOpen !== 'on') {
+    await env.DATA.put(SET_OPEN_KEY(s.id), JSON.stringify({ wrap: await wrapKey(openSecret(env), 'open', s.ckey) }),
+      { httpMetadata: { contentType: 'application/json' } });
+  } else if (now.statsOpen !== 'on' && was.statsOpen === 'on') {
+    await env.DATA.delete(SET_OPEN_KEY(s.id));
+  }
+  // MODAQ settings are the set's when it has them: written into each
+  // mirror still open, and the TD's step locked (updateGuarded keeps them)
+  if (next && FORMAT_KEYS.some((k) => !sameJson(setSettingsObj(s.settings)[k], next[k])) && next.gameFormat) {
+    await pushSetFormat(env, s.id, next);
+  }
   // The set's published flag decides whether its mirrors' blobs belong on
-  // GitHub, and its buzzpoints lock decides whether their public state
-  // offers Buzzpoints: when either changes, queue the mirrors so the cron
-  // publishes, retracts or rebuilds each.
-  const lockChanged = body.settings !== undefined
-    && mirrorBuzzLocked(s.settings) !== Boolean(body.settings.lockMirrorBuzz);
+  // GitHub, and its locks decide what their public state offers: when
+  // either changes, queue the mirrors so the cron publishes, retracts or
+  // rebuilds each. Leaving or entering a password regime also retires the
+  // buzzpoints key the old one handed out.
+  const lockChanged = JSON.stringify(was) !== JSON.stringify(now);
   if (body.published !== undefined || lockChanged) {
+    // back to a password: the buzzpoints key was public while clear
     await env.DB.prepare(
-      'UPDATE tournaments SET pub_dirty = 1, pub_dirty_at = COALESCE(pub_dirty_at, ?2) WHERE id IN ' +
+      'UPDATE tournaments SET pub_dirty = 1, pub_dirty_at = COALESCE(pub_dirty_at, ?2)' +
+      (was.statsOpen === 'on' && now.statsOpen !== 'on' ? ', buzz_key_enc = NULL, buzz_pub = NULL' : '') + ' WHERE id IN ' +
       '(SELECT tournament_id FROM set_mirrors WHERE set_id = ?1 AND tournament_id IS NOT NULL)'
     ).bind(s.id, Date.now()).run();
   }
   await markSet(env, s.id);
   return json(env, { ok: true });
+}
+
+const SET_SETTINGS_MAX = 16384;
+
+// The set's game format into each of its mirrors that is still open.
+async function pushSetFormat(env, sid, settings) {
+  await env.DB.prepare(
+    "UPDATE tournaments SET settings = json_set(COALESCE(NULLIF(settings, ''), '{}'), '$.gameFormat', ?2, '$.formatOverrides', json(?3)) " +
+    `WHERE id IN (SELECT tournament_id FROM set_mirrors WHERE set_id = ?1 AND tournament_id IS NOT NULL) AND json_valid(COALESCE(NULLIF(settings, ''), '{}')) AND ${closesSql()} > ?4`
+  ).bind(sid, settings.gameFormat, JSON.stringify(settings.formatOverrides || {}), Date.now()).run();
 }
 
 /* ----- packets ----- */
@@ -6216,13 +6617,15 @@ async function updateSetCatmap(env, sid, packet, version, patch, first = null) {
     const p = String(packet);
     if (!map.packets[p] || typeof map.packets[p] !== 'object') map.packets[p] = {};
     map.packets[p][String(version)] = { ...(map.packets[p][String(version)] || {}), ...patch };
-    // an older parser's map stays marked old (see updateCatmap)
+    // an older parser's map stays marked old (see updateCatmap); a new one
+    // reads .docx packets from the start (getSet's `docx` mark)
     const v = cur ? (cur.customMetadata || {}).v || '1' : CATMAP_VERSION;
+    const docx = cur ? (cur.customMetadata || {}).docx : '1';
     const onlyIf = cur ? { etagMatches: cur.etag } : { etagDoesNotMatch: '*' };
     try {
       const put = await env.DATA.put(key, JSON.stringify(map), {
         httpMetadata: { contentType: 'application/json' },
-        customMetadata: { v },
+        customMetadata: { v, ...(docx ? { docx } : {}) },
         onlyIf,
       });
       if (put) return 'ok';
@@ -6265,9 +6668,13 @@ async function rebuildSetCatmap(env, s) {
   for (const row of results) {
     const old = (prev.packets[String(row.packet)] || {})[String(row.version)] || {};
     let cats = null;
-    if (/\.json$/i.test(row.name)) {
+    if (/\.(json|docx)$/i.test(row.name)) {
       const obj = await env.DATA.get(row.r2_key);
-      if (obj) cats = packetCategories(await readBlob(obj, s.ckey), row.name);
+      // a .docx through its kept YAPP parse (packetCategoriesOf): only one
+      // YAPP has never seen costs a call
+      if (obj) {
+        try { cats = await packetCategoriesOf(env, row.r2_key, obj.etag, s.ckey, row.name); } catch (e) { cats = null; }
+      }
     }
     const entry = { ...(cats || {}), ...(old.q ? { q: old.q } : {}) };
     if (!Object.keys(entry).length) continue;
@@ -6280,7 +6687,7 @@ async function rebuildSetCatmap(env, s) {
   try {
     await env.DATA.put(setCatmapKey(s.id), JSON.stringify(map), {
       httpMetadata: { contentType: 'application/json' },
-      customMetadata: { v: CATMAP_VERSION },
+      customMetadata: { v: CATMAP_VERSION, docx: '1' },
       onlyIf: prevObj ? { etagMatches: prevObj.etag } : { etagDoesNotMatch: '*' },
     });
   } catch (e) { return; }
@@ -6361,10 +6768,14 @@ async function uploadSetPacket(request, url, env, s) {
     // two uploads of one packet raced for the same version number
     return err(env, 409, 'concurrent upload, try again');
   }
-  const cats = packetCategories(body, name);
+  // a .docx: YAPP's parse, kept for the editor's review and every mirror —
+  // and read for its categories, as a tournament's .docx round is
+  let cats = packetCategories(body, name);
+  if (isDocx(name)) {
+    await parsedPacket(env, key, stored.etag, s.ckey, { plain: body, tries: YAPP_TRIES });
+    try { cats = await packetCategoriesOf(env, key, stored.etag, s.ckey, name, body); } catch (e) { cats = null; }
+  }
   if (cats) await updateSetCatmap(env, s.id, packet, version, cats);
-  // a .docx: YAPP's parse, kept for the editor's review and every mirror
-  if (isDocx(name)) await parsedPacket(env, key, stored.etag, s.ckey, { plain: body, tries: YAPP_TRIES });
 
   const open = await mirrorsOpenFor(env, s.id, packet, offer);
   // (an upsert's SELECT needs a WHERE, or SQLite reads ON as a join's)
@@ -6431,7 +6842,8 @@ async function setPacketStatus(request, env, s) {
   const binds = [];
   if (body.warnings !== undefined) {
     const n = Number(body.warnings);
-    if (!Number.isInteger(n) || n < 0 || n > 9999) return err(env, 400, 'bad warnings');
+    // -1: the browser could not read the packet's questions at all
+    if (!Number.isInteger(n) || n < -1 || n > 9999) return err(env, 400, 'bad warnings');
     sets.push('warnings = ?'); binds.push(n);
   }
   if (body.checked !== undefined) { sets.push('checked = ?'); binds.push(body.checked ? Date.now() : null); }
@@ -6546,8 +6958,101 @@ async function putQmap(request, env, s) {
   // unreadable now means it was replaced since the read above
   if (saved === 'unreadable') return err(env, 500, 'the set category map could not be read, so the question map was not saved');
   if (saved !== 'ok') return err(env, 409, 'concurrent update, try again');
+  // now that this version's questions are known: no site hears one twice
+  const map = catmap.map;
+  map.packets[String(Number(body.packet))] = { ...(map.packets[String(Number(body.packet))] || {}) };
+  map.packets[String(Number(body.packet))][String(Number(body.v))] = {
+    ...(map.packets[String(Number(body.packet))][String(Number(body.v))] || {}), q: { t: t.list, b: b.list } };
+  const kept = await keepHeardRounds(env, s, Number(body.packet), Number(body.v), map);
   await markSet(env, s.id);
-  return json(env, { ok: true, etag: put.etag });
+  return json(env, { ok: true, etag: put.etag, kept });
+}
+
+// The question ids a version's map holds (ids are one sequence across
+// tossups and bonuses), or null when it has no map.
+function versionIds(map, packet, version) {
+  const e = ((map.packets || {})[String(packet)] || {})[String(version)];
+  if (!e || !e.q) return null;
+  return new Set([...(e.q.t || []), ...(e.q.b || [])].filter(Boolean).map((x) => x[0]));
+}
+
+// A fix reaches every site that has not opened its packet yet
+// (mirrorsOpenFor), but packets trade questions: editors swap a question
+// of packet 3 with one of packet 7 and upload both. A site that already
+// played the old packet 3 has heard the question the new packet 7 now
+// holds. Once the new version's questions are known (its question map,
+// putQmap), each round just pointed at it, at a site that has heard one
+// of them in a round handed to a room or played, goes back to the newest
+// older version of the packet holding none of them (or, with none, to no
+// packet). Answers [{site, round, version | null}] for the editor's notice.
+async function keepHeardRounds(env, s, packet, version, map) {
+  const ids = versionIds(map, packet, version);
+  if (!ids || !ids.size) return [];
+  const { results: rows } = await env.DB.prepare(
+    'SELECT packet, version, r2_key, name, retired FROM set_packets WHERE set_id = ?1'
+  ).bind(s.id).all();
+  const self = rows.find((r) => r.packet === packet && r.version === version);
+  if (!self || self.retired) return [];
+  const played = "SELECT 1 FROM files f WHERE f.tournament_id = r.tournament_id AND f.kind IN ('qbj', 'combined') AND f.error IS NULL AND f.round = r.number";
+  const { results: open } = await env.DB.prepare(
+    // the site as the editors named it ("Ash U"), not its tournament's whole name
+    'SELECT r.tournament_id AS tid, r.number AS round, COALESCE(m.name, t.name) AS site FROM rounds r ' +
+    'JOIN tournaments t ON t.id = r.tournament_id JOIN set_mirrors m ON m.tournament_id = t.id AND m.set_id = ?2 ' +
+    'WHERE r.packet_r2_key = ?1 AND r.served = 0 ' +
+    `AND NOT EXISTS (${played})`
+  ).bind(self.r2_key, s.id).all();
+  if (!open.length) return [];
+  const tids = [...new Set(open.map((o) => o.tid))];
+  const { results: heardRows } = await env.DB.prepare(
+    'SELECT r.tournament_id AS tid, r.number AS round, r.packet_r2_key AS key FROM rounds r ' +
+    `WHERE r.tournament_id IN (SELECT value FROM json_each(?1)) AND (r.served = 1 OR EXISTS (${played}))`
+  ).bind(JSON.stringify(tids)).all();
+  const pvOf = new Map(rows.map((r) => [r.r2_key, r]));
+  // per site: each question id heard, and the round it was heard in
+  const heardBy = new Map();
+  for (const h of heardRows) {
+    const pv = pvOf.get(h.key);
+    const got = pv && versionIds(map, pv.packet, pv.version);
+    if (!got) continue;
+    if (!heardBy.has(h.tid)) heardBy.set(h.tid, new Map());
+    for (const id of got) if (!heardBy.get(h.tid).has(id)) heardBy.get(h.tid).set(id, h.round);
+  }
+  // where a question sits in the new version: {kind, pos}
+  const q = map.packets[String(packet)][String(version)].q;
+  const placeOf = (id) => {
+    for (const kind of ['t', 'b']) {
+      const i = (q[kind] || []).findIndex((e) => e && e[0] === id);
+      if (i >= 0) return { kind, pos: i + 1 };
+    }
+    return null;
+  }
+  // older versions of this packet, newest first (the set's own, not a site's copy)
+  const older = rows.filter((r) => r.packet === packet && r.version < version && r.r2_key.startsWith('s/'))
+    .sort((x, y) => y.version - x.version);
+  const kept = [];
+  for (const o of open) {
+    const heard = heardBy.get(o.tid);
+    const first = heard ? [...ids].find((id) => heard.has(id)) : undefined;
+    if (first === undefined) continue;
+    const back = older.find((r) => {
+      const v = versionIds(map, r.packet, r.version);
+      return v && ![...v].some((id) => heard.has(id));
+    }) || null;
+    if (back) {
+      await env.DB.prepare(
+        'UPDATE rounds SET packet_r2_key = ?3, packet_name = ?4 WHERE tournament_id = ?1 AND number = ?2 AND served = 0'
+      ).bind(o.tid, o.round, back.r2_key, back.name).run();
+      await updateCatmap(env, o.tid, o.round, versionCats(map, packet, back.version), false);
+    } else {
+      await env.DB.prepare('DELETE FROM rounds WHERE tournament_id = ?1 AND number = ?2 AND served = 0').bind(o.tid, o.round).run();
+      await updateCatmap(env, o.tid, o.round, null, false);
+    }
+    await markPub(env, o.tid);
+    await env.DB.prepare('UPDATE set_mirrors SET state_dirty = 1 WHERE set_id = ?1 AND tournament_id = ?2').bind(s.id, o.tid).run();
+    // which question it heard, where it sits now, and the round it was heard in
+    kept.push({ site: o.site, round: o.round, version: back ? back.version : null, ...placeOf(first), heardIn: heard.get(first) });
+  }
+  return kept;
 }
 
 /* ----- mirrors and their invites ----- */
@@ -6621,6 +7126,47 @@ async function updateMirror(request, env, s, mirrorId) {
   return json(env, { ok: true });
 }
 
+// DELETE /s/:secret/mirrors/:id — take a site off the set. An invite
+// nobody used goes altogether. A started site's tournament carries on as
+// its TD's, but leaves the set's list, stats and archive (revoked and
+// hidden). POST /s/:secret/mirrors/:id/renew — a new link for an unused
+// invite, replacing it in place (the old link stops working). Answers the
+// invite. A started site is removed and added again instead.
+async function deleteMirror(env, s, mirrorId) {
+  const m = await env.DB.prepare(
+    'SELECT id, tournament_id, started FROM set_mirrors WHERE id = ?1 AND set_id = ?2 AND revoked = 0'
+  ).bind(mirrorId, s.id).first();
+  if (!m) return err(env, 404, 'no such mirror');
+  if (m.tournament_id) {
+    await env.DB.prepare('UPDATE set_mirrors SET revoked = 1, hidden = 1 WHERE id = ?1').bind(m.id).run();
+    await markPub(env, m.tournament_id);
+  } else {
+    // a start in flight holds its claim; the row can't vanish under it
+    const out = await env.DB.prepare(
+      'DELETE FROM set_mirrors WHERE id = ?1 AND tournament_id IS NULL AND (started IS NULL OR started <= ?2)'
+    ).bind(m.id, Date.now() - INVITE_CLAIM_TTL).run();
+    if (!out.meta.changes) return err(env, 409, 'this invite is being used right now');
+  }
+  await markSet(env, s.id);
+  return json(env, { ok: true });
+}
+
+async function renewMirror(env, s, mirrorId) {
+  const m = await env.DB.prepare(
+    'SELECT * FROM set_mirrors WHERE id = ?1 AND set_id = ?2 AND revoked = 0'
+  ).bind(mirrorId, s.id).first();
+  if (!m) return err(env, 404, 'no such mirror');
+  if (m.tournament_id) return err(env, 409, 'already started');
+  const secret = randToken();
+  const out = await env.DB.prepare(
+    'UPDATE set_mirrors SET invite_secret = ?2, invite_wrap = ?3, invite_enc = ?4, started = NULL ' +
+    'WHERE id = ?1 AND tournament_id IS NULL AND (started IS NULL OR started <= ?5)'
+  ).bind(m.id, await secretHash(secret), await wrapKey(secret, 'invite', s.ckey), await encField(s.ckey, secret),
+    Date.now() - INVITE_CLAIM_TTL).run();
+  if (!out.meta.changes) return err(env, 409, 'this invite is being used right now');
+  return json(env, { id: m.id, name: m.name, invite: secret });
+}
+
 // Resolve an invite link. 404 for unknown and revoked alike; the set's
 // own expiry closes its invites with it.
 async function getInviteRow(env, secret) {
@@ -6645,9 +7191,13 @@ async function getInvite(env, secret) {
   const { results } = await env.DB.prepare(
     'SELECT COUNT(*) AS n FROM set_packets WHERE set_id = ?1 AND retired = 0'
   ).bind(m.set_id).all();
+  const ss = setSettingsObj(m.set_settings);
   return json(env, {
     set: m.set_name, name: m.name, slug: m.slug, host: m.host, event_date: m.event_date,
+    tournament: inviteTournamentName(m),
     packets: results[0].n, started: inviteTaken(m) ? m.started : null,
+    // what the set decides for its sites, shown before the TD commits
+    locks: setLocks(ss), format: typeof ss.gameFormat === 'string' ? ss.gameFormat : null,
   });
 }
 
@@ -6743,15 +7293,24 @@ async function fillMirrorCatmap(env, setId, tid, fill) {
   }
 }
 
-// POST /i/:secret {name, slug} — start the mirror: an ordinary tournament
-// (the 72h clocks start now), prefilled from the set.
+// A name as a URL name: "2026 Terrapin Open @ USC" -> "2026-terrapin-open-usc"
+// (admin.js slugFor, the home page's).
+function slugOf(name) {
+  return String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+}
+// The name a site's tournament gets: "<set> @ <site>" for a site added by
+// its name alone (name = host), else the label an older invite carried.
+function inviteTournamentName(m) {
+  return cleanName(m.host && m.name === m.host ? `${m.set_name} @ ${m.host}` : m.name);
+}
+
+// POST /i/:secret — start the mirror: an ordinary tournament (the 72h
+// clocks start now), prefilled from the set. Its name is the set editor's
+// (inviteTournamentName), not the TD's; its URL name follows it, with -2,
+// -3… when that one is taken.
 async function startInvite(request, env, secret, ctx) {
-  let body;
-  try { body = await request.json(); } catch (e) { return err(env, 400, 'bad json'); }
-  const slug = cleanSlug(body.slug);
-  const name = cleanName(body.name);
-  const bad = slugNameError(slug, name);
-  if (bad) return err(env, bad.status, bad.message);
+  try { await request.json(); } catch (e) { /* nothing in the body is used */ }
 
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const { results: quota } = await env.DB.prepare(
@@ -6766,12 +7325,19 @@ async function startInvite(request, env, secret, ctx) {
   const { m, setKey, release, claimedAt } = claimed;
 
   // settings are filled in below, once the packets are known
-  const made = await insertTournament(env, {
-    slug, name, settings: {}, ip, set: { id: m.set_id, key: setKey },
-  });
+  const name = inviteTournamentName(m);
+  let base = cleanSlug(m.slug) || slugOf(name);
+  if (slugNameError(base, name)) base = 'site-' + randToken(8);
+  let made = null;
+  let slug = base;
+  for (let i = 1; !made && i <= 20; i++) {
+    slug = i === 1 ? base : `${base.slice(0, 40 - String(i).length - 1).replace(/-+$/, '')}-${i}`;
+    if (slugNameError(slug, name)) continue;
+    made = await insertTournament(env, { slug, name, settings: {}, ip, set: { id: m.set_id, key: setKey } });
+  }
   if (!made) {
     await release();
-    return err(env, 409, 'that URL name is already taken');
+    return err(env, 409, 'could not find a free URL name, try again');
   }
   let linked;
   try {
@@ -6915,6 +7481,7 @@ async function mirrorKeyFor(env, s, tid) {
   if (!results.length || !results[0].mirror_key_enc) return null;
   return b64ToBytes(await decField(s.ckey, results[0].mirror_key_enc));
 }
+
 
 // GET /s/:secret/files?m=<tournament id> — that mirror's uploads, as the
 // TD's own dashboard lists them.
@@ -7183,7 +7750,10 @@ async function pubSetQPacket(request, url, env, slug) {
   const row = await setPacketRow(env, s.id, url);
   const obj = row ? await env.DATA.get(row.r2_key) : null;
   if (!obj) return err(env, 404, 'no such packet');
-  return gatedPacket(request, env, obj, row.r2_key, row.name, s.buzz_wrap, (skey) => ({ skey }));
+  return gatedPacket(request, env, obj, row.r2_key, row.name, () => {
+    if (!s.buzz_wrap) throw new Error('no wrap');
+    return unwrapKey((request.headers.get('Authorization') || '').slice(5), 'buzz', s.buzz_wrap);
+  }, (skey) => ({ skey }));
 }
 
 /* ---------- D1 + R2 meter (dev only) ----------
@@ -7306,6 +7876,8 @@ async function route(request, env, ctx, url) {
   if (path === '/api/sets' && method === 'POST') return createSet(request, env, ctx);
   if (path === '/api/feedback' && method === 'POST') return postFeedback(request, env);
 
+  if ((m = path.match(/^\/go\/archive\/([a-z0-9-]{3,40})$/)) && method === 'GET') return goArchive(env, m[1]);
+
   // A mirror invite: read what it is, or start it (once).
   if ((m = path.match(/^\/i\/([a-z0-9]{10,40})$/)) && method === 'GET') return getInvite(env, m[1]);
   if ((m = path.match(/^\/i\/([a-z0-9]{10,40})$/)) && method === 'POST') return startInvite(request, env, m[1], ctx);
@@ -7336,6 +7908,8 @@ async function route(request, env, ctx, url) {
     }
     if (sub === '/mirrors' && method === 'POST') return createMirror(request, env, s);
     if ((mm = sub.match(/^\/mirrors\/(\d+)$/)) && method === 'POST') return updateMirror(request, env, s, Number(mm[1]));
+    if ((mm = sub.match(/^\/mirrors\/(\d+)$/)) && method === 'DELETE') return deleteMirror(env, s, Number(mm[1]));
+    if ((mm = sub.match(/^\/mirrors\/(\d+)\/renew$/)) && method === 'POST') return renewMirror(env, s, Number(mm[1]));
     if (sub === '/state' && method === 'GET') return json(env, await setStateBody(env, s));
     if (sub === '/rounds' && method === 'GET') return setRounds(env, s, url, 0);
     if (sub === '/cats' && method === 'GET') return setCats(env, s, 0);
@@ -7386,6 +7960,8 @@ async function adminRoute(request, env, ctx, url, t, sub, method) {
   }
   if (sub === '/packet' && method === 'POST') return uploadPacket(request, url, env, t);
   if (sub === '/packets/move' && method === 'POST') return movePacket(request, env, t);
+  if (sub === '/packets/copy' && method === 'POST') return copyPacket(request, env, t);
+  if (sub === '/packets/clear' && method === 'POST') return clearPacket(request, env, t);
   if (sub === '/buzzfiles' && method === 'POST') return remakeBuzzFiles(env, t);
   if (sub === '/roster' && method === 'POST') return uploadRoster(request, url, env, t);
   if (sub === '/schedule' && method === 'POST') return putSchedule(request, env, t);
@@ -7433,7 +8009,7 @@ export default {
     // the Monday one their usage digest; everything else is the tick
     if (event.cron === ALERT_CRON) {
       ctx.waitUntil(dirSweep(metered(env)).catch((e) => console.log('directory sweep:', e.message)));
-      ctx.waitUntil(alertWrapUps(env));
+      ctx.waitUntil(alertWrapUps(env).then(() => refreshBoard(env)));
       ctx.waitUntil(pruneUploads(metered(env)).catch((e) => console.log('upload prune:', e.message)));
       return;
     }

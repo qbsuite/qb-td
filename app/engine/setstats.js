@@ -259,6 +259,45 @@ export function setQuestionPlays(sites, catmap) {
   return index;
 }
 
+/**
+ * The plays by place, not by question: "p:v:kind:pos" -> {heard, buzzes,
+ * results} — what was read at that spot of that version of the packet,
+ * for the buzzpoints tab's By Packet (each spot shows what each version
+ * read there; setQuestionPlays follows a question wherever it went).
+ */
+export function setSlotPlays(sites) {
+  const slots = new Map();
+  const at = (p, v, kind, pos) => {
+    const key = `${p}:${v}:${kind}:${pos}`;
+    if (!slots.has(key)) slots.set(key, { heard: 0, buzzes: [], results: [] });
+    const x = slots.get(key);
+    x.heard++;
+    return x;
+  };
+  for (const s of sites) {
+    for (const round of s.done) {
+      const pv = s.vmap[round];
+      if (!Array.isArray(pv)) continue;
+      const [p, v] = pv;
+      for (const e of s.entries) {
+        if (e.round !== round) continue;
+        const room = e.room ? s.label + ' · ' + e.room : s.label;
+        for (const { tossup, tb, buzzes } of matchBuzzes(e.qbj)) {
+          if (tb) continue;
+          const x = at(p, v, 't', tossup);
+          for (const b of buzzes) x.buzzes.push({ ...b, room });
+        }
+        for (const bn of matchBonuses(e.qbj)) {
+          if (bn.tb) continue;
+          at(p, v, 'b', bn.bonus).results.push({ ...bn, room });
+        }
+      }
+    }
+  }
+  for (const x of slots.values()) x.buzzes.sort((a, b) => a.position - b.position);
+  return slots;
+}
+
 // idents that sit in the set's current packets ({packet: version})
 function currentIdents(index, catmap, current) {
   const out = new Set();
@@ -367,7 +406,11 @@ export function setQuestionTable(index, catmap, current) {
     const heard = groups.reduce((n, g) => n + g.heard, 0);
     if (kind === 't') {
       const buzzes = groups.flatMap((g) => g.buzzes);
-      const main = groups.sort((a, b) => b.heard - a.heard)[0];
+      // word positions only mean something on one wording: the one where the
+      // question sits now when it has been gotten there, else the most heard
+      const atHome = home && groups.find((g) => g.buzzes.some((b) => b.value > 0)
+        && g.homes.some((h) => h.p === home.p && h.v === home.v && h.pos === home.pos));
+      const main = atHome || [...groups].sort((a, b) => b.heard - a.heard)[0];
       const right = main.buzzes.filter((b) => b.value > 0);
       const gets = buzzes.filter((b) => b.value > 0).length;
       tossups.push({
@@ -376,6 +419,8 @@ export function setQuestionTable(index, catmap, current) {
         negs: buzzes.filter((b) => b.value < 0).length, dead: heard - gets,
         avgWord: right.length ? right.reduce((n, b) => n + b.position, 0) / right.length + 1 : null,
         wordings: groups.length,
+        // where each wording was read: [[packet, version], …], for the version labels
+        versions: groups.map((g) => [...new Set(g.homes.map((h) => h.p + ':' + h.v))].map((k) => k.split(':').map(Number))),
       });
     } else {
       const results = groups.flatMap((g) => g.results);

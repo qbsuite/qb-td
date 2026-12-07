@@ -370,6 +370,10 @@ details.qd.bonus summary, details.qd.bonus .qdbody { padding-left: 34px; }
 /* set page: one question's plays, grouped by the wording they heard */
 .revnote { font-size: 13px; color: var(--muted); margin: 4px 0 8px; max-width: 640px; }
 .revblock { border-left: 2px solid var(--line); padding-left: 10px; margin: 10px 0 4px; }
+/* a question's versions on the set's Buzzpoints (setview.js questionHtml) */
+.vers { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.vers button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 8px; cursor: pointer; }
+.vers button.on { color: var(--fg); border-color: var(--fg); }
 details.qd summary .pill { font-size: 11px; margin-left: 6px; }
 .buzzlist .ok, .buzzlist .bad, .buzzlist .pow-t, .buzzlist .muted {
   font-variant-numeric: tabular-nums; font-weight: 600;

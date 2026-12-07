@@ -2308,10 +2308,9 @@ await flow('24d. recording a forfeit');
 await flow('24e. the set editor: settings saves and the question ledger');
 /* ---------- 24e. the set editor: settings saves and the question ledger ----------
    A settings save sends the whole object, so one built from a stale copy
-   writes an earlier change back out: the mirror-buzzpoints lock must
+   writes an earlier change back out: a lock (here buzzpoints Off) must
    survive Add a packet, a tab switch and a format change. A question
-   ledger the page can't use is refused, never overwritten, and the parse
-   review says when MODAQ will not load a packet. */
+   ledger the page can't use is refused, never overwritten. */
 {
   // sets made by earlier runs don't count against this one's per-IP cap
   d1exec("UPDATE sets SET creator_ip = 'earlier-run'");
@@ -2320,50 +2319,48 @@ await flow('24e. the set editor: settings saves and the question ledger');
   const saved = async () => JSON.parse((await call(SS)).body.set.settings || '{}');
   const toTab = async (key) => {
     await click(`[data-settab="${key}"]`);
-    await waitJs(`document.querySelector('[data-settab="${key}"]').classList.contains('active')`, 'the ' + key + ' tab');
+    await waitJs(`document.querySelector('[data-settab="${key}"]').classList.contains('on')`, 'the ' + key + ' tab');
   };
-  const lockBox = async (locked) => {
-    await js(`(() => { const c = document.querySelector('#mirrorbuzz'); c.checked = ${!locked};
-      c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await waitJs(`/${locked ? 'Mirror buzzpoints are off' : 'Mirrors may run their own buzzpoints'}/.test(document.querySelector('#msg').textContent)`, 'the lock saved');
+  // the three-way switch: '' TD picks, 'on', 'off'
+  const lockBuzz = async (v) => {
+    await click(`[data-lock="buzz"][data-v="${v}"]`);
+    await waitJs(`/Buzzpoints: ${v === 'on' ? 'On' : v === 'off' ? 'Off' : 'TD picks'}/.test(document.querySelector('#msg').textContent)`, 'the lock saved');
   };
+  const shown = () => js(`(document.querySelector('[data-lock="buzz"].on') || {}).dataset.v`);
   await goto(`${PAGES}/set.html?a=${created.body.admin_secret}`);
   await waitJs(`!!document.querySelector('#addslot')`, 'the set dashboard');
 
   await toTab('settings');
-  await lockBox(true);
-  ok('24e set: unticking the box locks mirror buzzpoints', (await saved()).lockMirrorBuzz === true);
+  await lockBuzz('off');
+  ok('24e set: Off on the switch locks buzzpoints off', (await saved()).locks.buzz === 'off');
   await toTab('packets');
   await click('#addslot');
   await until(async () => (await saved()).rounds === 2, 'the second packet slot');
-  ok('24e set: Add a packet keeps the lock', (await saved()).lockMirrorBuzz === true, await saved());
+  ok('24e set: Add a packet keeps the lock', (await saved()).locks.buzz === 'off', await saved());
 
-  // a toggle, then a tab switch with nothing refetched in between
+  // a change, then a tab switch with nothing refetched in between
   await toTab('settings');
-  await lockBox(false);
-  await toTab('mirrors');
+  await lockBuzz('');
+  await toTab('sites');
   await toTab('settings');
-  ok('24e set: Settings drawn again show the box as last saved', await js(`document.querySelector('#mirrorbuzz').checked`));
-  await lockBox(true);
-  await toTab('mirrors');
+  ok('24e set: Settings drawn again show the switch as last saved', (await shown()) === '');
+  await lockBuzz('off');
+  await toTab('sites');
   await toTab('settings');
-  ok('24e set: and again once it is unticked', await js(`!document.querySelector('#mirrorbuzz').checked`));
+  ok('24e set: and again once it is Off', (await shown()) === 'off');
   await fill('#gformat', 'acf', ['change']);
   await until(async () => (await saved()).gameFormat === 'acf', 'the format saved');
   const after = await saved();
-  ok('24e set: a format change keeps the lock and the packet count', after.lockMirrorBuzz === true && after.rounds === 2, after);
+  ok('24e set: a format change keeps the lock and the packet count', after.locks.buzz === 'off' && after.rounds === 2, after);
 
-  // packets uploaded straight to the Worker: packet 1 carries a ledger
-  // from a newer qb-td, packet 2 waits to be matched, and its bonus has
-  // no point values
-  const two = JSON.parse(packetFor(2));
-  delete two.bonuses[0].values;
+  // a ledger from a newer qb-td, or one that is not JSON, is stored as it
+  // is and never overwritten by a match (ui_full_sets.js drives the
+  // refusal through an upload)
   await call(`${SS}/packet?packet=1&name=One.json`, { method: 'POST', body: packetFor(1) });
-  await call(`${SS}/packet?packet=2&name=Two.json`, { method: 'POST', body: JSON.stringify(two) });
   const ledgerOf = async () => (await call(SS + '/ledger')).body;
-  for (const [what, ledger, said] of [
-    ['a ledger from a newer qb-td', JSON.stringify({ v: 2, seq: 40, questions: { 7: { kind: 't' } } }), /newer version of this page, so nothing was changed\. Please reload/],
-    ['a ledger that is not JSON', '{not json}', /could not be read, so nothing was changed\. Please report the problem/],
+  for (const [what, ledger] of [
+    ['a ledger from a newer qb-td', JSON.stringify({ v: 2, seq: 40, questions: { 7: { kind: 't' } } })],
+    ['a ledger that is not JSON', '{not json}'],
   ]) {
     const before = await ledgerOf();
     const etag = before.split('\n')[0] || null;
@@ -2372,18 +2369,9 @@ await flow('24e. the set editor: settings saves and the question ledger');
     ok('24e set: ' + what + ' is stored', put.status === 200, put.body);
     const stored = await ledgerOf();
     await reload();
-    await waitJs(`!!document.querySelector('[data-match="2:1"]')`, 'the Match button');
-    await click('[data-match="2:1"]');
-    await waitJs(`${said}.test(document.querySelector('#msg').textContent)`, 'the refusal');
-    ok('24e set: Match refuses ' + what + ' and says so', said.test(await text('#msg')), await text('#msg'));
+    await waitJs(`!!document.querySelector('#addslot')`, 'the set dashboard');
     ok('24e set: ' + what + ' is left as it is', (await ledgerOf()) === stored);
   }
-  await click('[data-review="2:1"]');
-  await waitJs(`!!document.querySelector('.review')`, 'the parse review');
-  ok('24e set: the review still shows, and says its labels may be incomplete',
-    /could not be read, so the question labels below may be incomplete/.test(await text('#msg')), await text('#msg'));
-  ok('24e set: the review says MODAQ will not load a bonus with no point values',
-    (await text('.review')).includes('This bonus has no point values, so MODAQ will not load this packet.'));
 }
 
 await flow('24f. Fix buzzes on a game whose file says another round');
