@@ -669,7 +669,7 @@ each packet (`app/engine/packetcheck.js`); they are hints, never verdicts.
   `e2e_lib.js` is what they share), `e2e_brackets.js` (per-bracket
   rounds: pools advancing on their own, packet locks, the playoffs
   opening together, the TD's buttons; same dev Worker),
-  `e2e_alerts.js` (the Discord new-activity alerts against a webhook
+  `e2e_alerts.js` (the Discord board and alerts against a webhook
   sink the suite runs itself), `e2e_directory.js` (the home page's list
   of running tournaments: who is listed, linked or not, the hourly sweep),
   `snapshot_publish.js` (the cron tick, mocked), `live_publish.js` (the
@@ -899,7 +899,7 @@ npx wrangler d1 execute qb-td --local --file schema.sql
 #   npx wrangler d1 execute qb-td --local --file migrate-live.sql          # qb-td-live
 #   npx wrangler d1 execute qb-td --local --file migrate-dirtyat.sql       # the fair rebuild queue
 #   npx wrangler d1 execute qb-td --local --file migrate-liveprotests.sql  # protests before upload
-#   npx wrangler d1 execute qb-td --local --file migrate-alertmsg.sql      # the alerts' wrap-up
+#   npx wrangler d1 execute qb-td --local --file migrate-alertmsg.sql      # the hourly wrap-up
 #   npx wrangler d1 execute qb-td --local --file migrate-directory.sql     # the directory
 #   npx wrangler d1 execute qb-td --local --file migrate-buzzpub.sql       # buzzpoints packets as files
 #   npx wrangler d1 execute qb-td --local --file migrate-prune.sql         # uploads cleared after close
@@ -1093,8 +1093,8 @@ first.
    BEFORE the Worker (the admin route reads `live_protests`),
    and one from before the alerts' wrap-up needs
    `npx wrangler d1 execute qb-td --remote --file migrate-alertmsg.sql`
-   BEFORE a Worker with `DISCORD_WEBHOOK` set (the hourly wrap-up reads
-   `wrapped`; see "New-activity alerts"),
+   BEFORE a Worker with `ARCHIVE_TOKEN` set (the hourly wrap-up reads
+   `wrapped`; see "Archiving a tournament"),
    and one from before the directory needs
    `npx wrangler d1 execute qb-td --remote --file migrate-directory.sql`
    BEFORE the Worker (the tick reads and writes `tournaments.dir_entry`),
@@ -1300,8 +1300,8 @@ instance now and, under them, the ones that have run on it.
 merely existing — so the rows people make to see what the thing does stay
 out. A tournament is listed once it has started and two rooms have each
 uploaded a game, and drops off when its links close, 72 hours after
-Start (or when you reopened it to), the hour the Discord "Finished"
-message posts. It is linked while
+Start (or when you reopened it to), the hour the Discord board shows it
+finished. It is linked while
 its TD has the public page on; with it off it is still listed, by name
 only, in grey. That is a choice this instance makes for every TD:
 switching the public page off hides the results, not the fact that the
@@ -1355,38 +1355,39 @@ index, that finds nothing.
 
 A Discord ping when someone puts your instance to use, so a tournament
 running on it isn't something you find out about days later from the
-analytics. A tournament has **one message** in the channel — its name as
-the title, a `Status:` line, and a **Player page** button — which follows it:
+analytics. Tournaments have no messages of their own: the channel holds
+**the board**, one message that lists them all.
 
-- **New** — a tournament, or a set's mirror started from an invite, was
-  created. Title, slug, and a link to the public page. (A new question
-  set gets a plain message of its own.)
-- **Started** — the TD pressed Start tournament: setup is over and the
-  72-hour clock is running.
-- **Finished** — its links have closed: rooms, games and rounds, and,
-  when there is something to archive, an **Archive it** button (see
-  "Archiving a tournament"), or the `tools/archive.mjs add` command with
-  `ARCHIVE_REPO` unset.
+**The board.** Three sections — *Setting up*, *Running* and *Finished*
+(the last 14 days) — list the tournaments oldest first, each with its
+public page, the set and site of a mirror, and when it closes (a finished
+one: its games). Under them a gray *Sims* card counts the sims
+(`qbtd-sim-` slugs) setting up and running, which are never listed by
+name. Never-started tournaments are left out once their setup week ends.
+Dates are Discord timestamps, shown in each reader's own time zone.
 
-The buttons are Discord link buttons, which a plain webhook may send when
-the post asks for them (`with_components=true`); they only open a URL, so
-no Discord application is involved. That also keeps them gray — the
-colored styles are interactive — so each carries an emoji (🌐 Player page,
-📦 Archive it) to stand out.
+When a tournament is created, started or finished, the board is posted
+afresh at the bottom of the channel and the previous one deleted, so
+there is always one and Discord notifies. What moved is said above it
+(**New:** …, **Started:** …, **Finished:** …, what a notification shows)
+and in a card at its top, one for each kind of move (▶ New, ▶ Started,
+▶ Finished), colored like the section it moved into. Anything else that
+changes it — a sim starting or finishing, a never-started tournament or
+an old finished one dropping off — edits it in place, which Discord does
+not notify, and the edit keeps the cards of the post it edits. Games
+coming in change nothing. Each creation and start and the hourly cron
+(`0 * * * *` in `wrangler.toml`) take a look; the posted message's id and
+each tournament's phase in it live in R2 (`alerts/board.json`).
 
-"Created" and "started" are different news — most rows are somebody
-typing `asdf` to see what the thing does — so each step is posted afresh
-and the previous message deleted. Discord notifies on a post and stays
-silent on an edit, and this way the channel still holds one line per
-tournament, always showing where it stands. The one silent edit is
-**Never started**, for a tournament that sat out its setup week unused.
+A finished tournament with a public page and games has an **Archive**
+link beside it, through the Worker (`WORKER_URL/go/archive/<slug>`, which
+redirects to the pre-filled issue; see "Archiving a tournament"); a set's
+site says *auto-archived* instead when the wrap-up archives those itself.
 
-Nothing happens on the backend when links close, so the wrap-up runs from
-a second, hourly cron trigger (`0 * * * *` in `wrangler.toml`). It only
-reaches a week back: switching the webhook on does not summarize months
-of old tournaments.
+A new **question set** is not on the board, so it gets a message of its
+own: its name, *New set* and its slug.
 
-Alerts never carry a credential. An admin link is the whole of a
+The board never carries a credential. An admin link is the whole of a
 tournament's security and this posts to a third party, so what goes out
 is the slug and the name — the slug is already public on a published
 tournament, and the webhook is private. A webhook that is down, slow or
@@ -1406,25 +1407,6 @@ npx wrangler deploy
 
 Leave `DISCORD_WEBHOOK` unset and the whole feature is dead code: no
 fetch, no query, no write.
-
-**The board.** One more message lists the tournaments by phase — *Setting
-up*, *Running*, *Finished* (the last 14 days) and, apart, *Sims*
-(`qbtd-sim-` slugs) — oldest first in each, with the set and site of a
-mirror and when it closes (a finished one: its games), so a tournament is
-found without scrolling back through its alerts. Never-started ones are
-left out once their setup week ends. When a tournament moves — created,
-started, finished — the board is posted afresh at the bottom of the
-alerts channel and the previous one deleted, so there is always one and
-Discord notifies; what moved is said above it (**New:** …, **Started:**
-…, **Finished:** …) and marked ▶ on its line. Games coming in don't
-repost it. The hourly cron and each creation and start look; the posted
-message's id and each tournament's phase in it live in R2
-(`alerts/board.json`). Dates are Discord timestamps, shown in each
-reader's own time zone. A finished tournament with a public page and
-games has an **Archive** link beside it, through the Worker
-(`WORKER_URL/go/archive/<slug>`, which redirects to the pre-filled issue
-the alert's button opens); a set's site says *auto-archived* instead when
-the wrap-up archives those itself.
 
 **Feedback form.** The footer of the home page, a tournament's hub and the archive pages opens a form (type, message,
 optional email) that posts to `POST /api/feedback`, and the Worker sends
@@ -1461,11 +1443,12 @@ qb-td-live). A section Cloudflare refuses is reported as unavailable, with
 its reason, and the rest still arrives. `tools/cf_watch.mjs` is the same
 look for a single day from your laptop, in more detail.
 
-Cost, per tournament and only while the webhook is set: up to five calls
-to a free Discord webhook (three posts, two deletes) and three one-row D1
-writes (the message id at creation and start, the claim at the wrap-up).
-The hourly trigger is 24 invocations a day, each one small read of the
-tournaments table. Nothing measurable against any Cloudflare limit.
+Cost, per tournament and only while the webhook is set: three board
+posts and three deletes on a free Discord webhook (created, started,
+finished), each after one read of the tournaments of the last two weeks
+and one R2 read and write; the hourly look adds one of each read and
+writes only when the board changed. Nothing measurable against any
+Cloudflare limit.
 
 ## Known scaling limits (none of this bites yet)
 
@@ -1706,8 +1689,8 @@ npx wrangler d1 execute qb-td --remote --command \
 ```
 
 Every link, the admin link and every room's, works again until then and
-closes at that moment. `wrapped = 0` sends a fresh Finished alert at the
-new close. Start and the Live now listing are unchanged, and step two of
+closes at that moment. The Discord board shows it running again, and
+`wrapped = 0` lets the wrap-up look at it again at the new close. Start and the Live now listing are unchanged, and step two of
 the upload cleanup moves with the close. `closes_at = NULL` puts the
 usual clocks back.
 
@@ -1856,8 +1839,9 @@ node tools/archive.mjs remove <slug>           # un-approve
 node tools/archive_goldens.mjs <slug>          # a new archive's golden entries, before the commit
 ```
 
-**From Discord.** With `ARCHIVE_REPO` set (`wrangler.toml`), a
-Finished alert's **Archive it** button opens a new issue on that repo, its
+**From Discord.** With `ARCHIVE_REPO` set (`wrangler.toml`), the
+**Archive** link beside a finished tournament on the Discord board opens a
+new issue on that repo, its
 title and body filled in: the slug, the date the tournament started, and
 `host:`, `set:` and `site:` lines to fill or leave. For a mirror of a
 question set the set's name is filled in, and the host the set's editor
@@ -1879,8 +1863,7 @@ all known, so with an `ARCHIVE_TOKEN` secret — a fine-grained token with
 *Issues: write* on `ARCHIVE_REPO`, belonging to someone who can push
 there, since the workflow checks the issue's author — the hourly wrap-up
 opens the issue itself when a published site with games closes, and the
-Finished alert links to it (*Archive issue*) instead of offering the
-button. Every other tournament waits for a person to press Archive. Sims
+board says *auto-archived* instead of offering the link. Every other tournament waits for a person to press Archive. Sims
 are never archived. Without the token, nothing changes.
 
 ```bash

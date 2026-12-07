@@ -1425,8 +1425,8 @@ async function tickTournaments(env) {
    somebody made to see what the thing does never shows: it has started,
    and DIR_LIVE_ROOMS rooms have each uploaded a game. An entry carries
    the name, when it started, and when it leaves the list: when its links
-   close (closesAt), the same moment the hourly wrap-up posts "Finished"
-   to Discord (alertWrapUps), so nothing goes quiet in between. The page
+   close (closesAt), the same hour the Discord board shows it finished
+   (refreshBoard), so nothing goes quiet in between. The page
    drops it then; the hourly sweep then takes it out of the file. The
    leave time is worked out each time the file is built, not stored, so a
    change to the clocks or an operator's reopening (closes_at) reaches
@@ -2004,20 +2004,11 @@ function liveMark(env, t) {
    real tournament running on it isn't something you find out about days
    later by reading the analytics.
 
-   A tournament has one message in the channel — its name, a "Status:"
-   line and its link — and it follows the tournament: "New" when it is
-   created, "Started" when its TD presses Start tournament, "Finished"
-   with what was played once its links have closed. Created and started are different news — most rows are somebody
-   typing `asdf` to see what the thing does — so each step is posted
-   afresh and the previous message deleted: Discord notifies on a post and
-   stays silent on an edit, and the channel still ends up with one line
-   per tournament. tournaments.alert_msg holds that message's id. The one
-   silent edit is "Never started", which is not news.
-
-   The wrap-up has no request to ride on (nothing happens when links
-   close), so an hourly cron (ALERT_CRON, wrangler.toml) looks for
-   tournaments that closed since it last looked; tournaments.wrapped is
-   its claim, so each is summarized once.
+   Tournaments have no messages of their own: they are on the board ("The
+   board", below), one message that lists them all and is posted afresh
+   when one is created, started or finished, with what moved in a card at
+   its top. A new question set still gets a message of its own (a set is
+   not on the board), and Mondays bring the usage digest.
 
    Alerts never carry a credential. An admin link is the whole of a
    tournament's security and this posts to a third party, so what goes out
@@ -2025,9 +2016,9 @@ function liveMark(env, t) {
    tournament, and the webhook is private.
 
    Config: the DISCORD_WEBHOOK secret. Unset and this section is dead
-   code: no fetch, no query, no write. Switching it on later announces
-   what happens next rather than replaying the backlog (WRAP_WINDOW).
-   Apply migrate-alertmsg.sql first. */
+   code: no fetch, no query, no write. (tournaments.alert_msg, from
+   migrate-alertmsg.sql, held each tournament's own message before the
+   board replaced them; nothing writes it now.) */
 
 const ALERT_COLOR = {
   created: 0x5865f2, started: 0x57f287, finished: 0xfee75c, unused: 0x99aab5,
@@ -2035,8 +2026,9 @@ const ALERT_COLOR = {
 };
 const ALERT_TIMEOUT_MS = 5000;
 const ALERT_CRON = '0 * * * *';
-// A wrap-up only reaches this far back, so a webhook switched on (or back
-// on) after a quiet spell does not summarize months of old tournaments.
+// The wrap-up (auto-archiving) only reaches this far back, so a token
+// switched on (or back on) after a quiet spell does not archive months of
+// old tournaments.
 const WRAP_WINDOW = 7 * 24 * 3600 * 1000;
 // Each wrap-up is a handful of subrequests; the rest wait an hour.
 const WRAP_PER_RUN = 10;
@@ -2056,8 +2048,6 @@ async function hook(env, method, id, payload) {
     const u = new URL(env.DISCORD_WEBHOOK.trim());
     if (id) u.pathname += '/messages/' + id;
     else u.searchParams.set('wait', 'true'); // answer with the message, for its id
-    // a plain webhook may send link buttons, but only when it says so
-    if (payload) u.searchParams.set('with_components', 'true');
     const res = await fetch(u, {
       method,
       headers: payload ? { 'Content-Type': 'application/json' } : {},
@@ -2074,36 +2064,16 @@ async function hook(env, method, id, payload) {
   }
 }
 
-// What a message looks like: the tournament's (or set's) name as the
-// title, then "Status: ...", then anything more to say, and under it a row
-// of link buttons: the public page ("Player page", when `link` is one)
-// and `buttons`. A `link` that is no URL (a slug in backticks) is a line
-// of text instead. Discord refuses a button whose URL is over 512
-// characters, and the whole message with it, so a longer one is a
-// Markdown link in the text.
-export function alertBody({ kind, name, status, link, more = [], buttons = [] }) {
-  const isUrl = (v) => /^https?:\/\//.test(String(v || ''));
-  const all = [...(isUrl(link) ? [{ label: 'Player page', url: link, emoji: '🌐' }] : []), ...buttons];
-  const fit = all.filter((b) => b.url.length <= 512);
-  const lines = [
-    'Status: ' + status,
-    isUrl(link) ? null : link,
-    ...more,
-    ...all.filter((b) => b.url.length > 512).map((b) => '[' + b.label + '](' + b.url.replace(/[()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()) + ')'),
-  ];
+// A message of its own (a new set, the usage digest): `name` as the
+// title, then "Status: ...", then the lines of `more`.
+export function alertBody({ kind, name, status, more = [] }) {
   return {
     embeds: [{
       title: name,
       color: ALERT_COLOR[kind] || ALERT_COLOR.created,
-      description: lines.filter(Boolean).join('\n'),
+      description: ['Status: ' + status, ...more].filter(Boolean).join('\n'),
       timestamp: new Date().toISOString(),
     }],
-    // style 5: a link button. A webhook's are always gray (the colored
-    // styles are interactive, which takes a Discord application), so each
-    // carries an emoji to stand out
-    components: fit.length ? [{ type: 1, components: fit.map((b) => ({
-      type: 2, style: 5, label: b.label, url: b.url, ...(b.emoji ? { emoji: { name: b.emoji } } : {}),
-    })) }] : [],
   };
 }
 
@@ -2163,25 +2133,6 @@ async function postFeedback(request, env) {
   return sent ? json(env, { ok: true }) : err(env, 502, 'could not send');
 }
 
-// Move a tournament's one message on to `alert`. The new message is
-// posted before the old one is deleted, so a webhook failing halfway
-// leaves the channel with the old line rather than none. `quiet` edits in
-// place instead, for a change that should not notify anyone.
-async function setTournamentAlert(env, t, alert, { quiet = false } = {}) {
-  if (quiet) {
-    if (t.alert_msg) await hook(env, 'PATCH', t.alert_msg, alertBody(alert));
-    return;
-  }
-  const id = await postAlert(env, alert);
-  if (!id) return;
-  if (t.alert_msg) await hook(env, 'DELETE', t.alert_msg);
-  try {
-    await env.DB.prepare('UPDATE tournaments SET alert_msg = ?2 WHERE id = ?1').bind(t.id, id).run();
-  } catch (e) {
-    console.log('alert id not saved:', e.message);
-  }
-}
-
 // The public page for a slug, when this instance has a site to point at:
 // PAGES_URL (where the app's pages live, e.g. …github.io/qb-td/app), else
 // the CORS origin, for a site served from its root.
@@ -2191,84 +2142,54 @@ function publicLink(env, slug) {
   return base ? base + '/t.html?t=' + slug : null;
 }
 
-// `what` distinguishes the three ways a row is born: an open creation, a
-// question set, and a set's mirror (someone accepting an invite is using
-// the instance just as much as someone starting fresh). `tid` is the new
-// tournament's id; a set has none, and its message is simply posted.
+// Something new on the instance: a tournament or a set's mirror (`tid`,
+// the new tournament's id) puts itself on the board; a question set,
+// which the board does not list, gets a message of its own, its slug
+// standing in for the public page its editors have yet to publish.
 function alertCreated(env, ctx, { what, name, slug, tid }) {
   if (!alertsEnabled(env)) return;
-  // a set has no public page to link until its editors publish it, so its
-  // slug stands in
-  const alert = {
-    kind: 'created', name, status: 'New ' + what,
-    link: tid ? publicLink(env, slug) : '`' + slug + '`',
-  };
-  ctx.waitUntil(tid ? setTournamentAlert(env, { id: tid, alert_msg: null }, alert) : postAlert(env, alert));
   if (tid) ctx.waitUntil(refreshBoard(env));
+  else ctx.waitUntil(postAlert(env, { kind: 'created', name, status: 'New ' + what, more: ['`' + slug + '`'] }));
 }
 
 // The TD pressed Start tournament: the setup week is over and the run
 // clock is going. The caller only gets here after winning the once-only
-// UPDATE, so this cannot announce twice. `t` is the admin row.
-function alertStarted(env, ctx, t) {
+// UPDATE.
+function alertStarted(env, ctx) {
   if (!alertsEnabled(env)) return;
-  ctx.waitUntil(setTournamentAlert(env, t, {
-    kind: 'started', name: t.name, status: 'Started', link: publicLink(env, t.slug),
-  }).then(() => refreshBoard(env)));
+  ctx.waitUntil(refreshBoard(env));
 }
 
-// The hourly look for tournaments whose links have closed. A started one
-// gets its summary, with the archive tool's command when there is
-// something to archive; one that sat out its setup week unused has its
-// "New" message quietly relabelled. Awaited by the cron, not a request.
+// The hourly look for tournaments whose links have closed, for
+// auto-archiving (autoArchive): a set's site that has games gets its
+// archive issue opened. Nothing is posted — the board's next look shows
+// it finished. tournaments.wrapped is the claim, so each is looked at
+// once. Awaited by the cron, not a request.
 async function alertWrapUps(env) {
-  if (!alertsEnabled(env)) return;
+  if (!autoArchiveOn(env)) return;
   const now = Date.now();
   const closes = `(${closesSql()})`;
   const { results } = await env.DB.prepare(
-    `SELECT id, slug, name, started, published, alert_msg FROM tournaments ` +
+    `SELECT id, slug, name, started, published FROM tournaments ` +
     `WHERE wrapped = 0 AND ${closes} <= ?1 AND ${closes} > ?2 ORDER BY id LIMIT ${WRAP_PER_RUN}`
   ).bind(now, now - WRAP_WINDOW).all();
-  const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   for (const t of results) {
-    // the claim: two overlapping runs cannot both summarize it
+    // the claim: two overlapping runs cannot both archive it
     const claim = await env.DB.prepare(
       'UPDATE tournaments SET wrapped = 1 WHERE id = ?1 AND wrapped = 0'
     ).bind(t.id).run();
-    if (!claim.meta.changes) continue;
-    if (!t.started) {
-      await setTournamentAlert(env, t, {
-        kind: 'unused', name: t.name, status: 'Never started', link: publicLink(env, t.slug),
-      }, { quiet: true });
-      continue;
-    }
-    const n = (await env.DB.prepare(
-      'SELECT (SELECT COUNT(*) FROM buckets WHERE tournament_id = ?1) AS rooms, ' +
-      'COUNT(*) AS games, COUNT(DISTINCT round) AS rounds FROM files ' +
-      "WHERE tournament_id = ?1 AND kind IN ('qbj', 'combined') AND error IS NULL"
-    ).bind(t.id).all()).results[0];
+    if (!claim.meta.changes || !t.started || !t.published) continue;
+    const games = (await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM files WHERE tournament_id = ?1 AND kind IN ('qbj', 'combined') AND error IS NULL"
+    ).bind(t.id).first()).n;
+    if (!games) continue;
     // a mirror of a question set (not hidden from it): the archive issue
-    // names the set, so the archive shows it with the set's other sites.
-    // Only a convenience: a failed lookup leaves the lines blank rather
-    // than lose the alert, which this tournament's claim above already took.
+    // names the set, so the archive shows it with the set's other sites
     const set = await env.DB.prepare(
       'SELECT s.name, m.host FROM set_mirrors m JOIN sets s ON s.id = m.set_id ' +
       'WHERE m.tournament_id = ?1 AND m.hidden = 0 ORDER BY m.id LIMIT 1'
     ).bind(t.id).all().then((r) => r.results[0] || null, () => null);
-    const archivable = t.published && n.games;
-    const issue = archivable ? await autoArchive(env, t, set) : null;
-    const archive = issue ? null : archiveUrl(env, t, set);
-    await setTournamentAlert(env, t, {
-      kind: 'finished', name: t.name, status: issue ? 'Finished, archiving' : 'Finished',
-      link: t.published ? publicLink(env, t.slug) : '`' + t.slug + '` (public page off)',
-      more: [
-        [count(n.rooms, 'room'), count(n.games, 'game'), count(n.rounds, 'round')].join(', '),
-        archivable && !issue && !archive ? 'To archive: `node tools/archive.mjs add ' + t.slug
-          + (set ? ' --set "' + set.name + '"' + (set.host ? ' --site "' + set.host + '"' : '') : '') + '`' : null,
-      ],
-      buttons: issue ? [{ label: 'Archive issue', url: issue, emoji: '📦' }]
-        : archivable && archive ? [{ label: 'Archive it', url: archive, emoji: '📦' }] : [],
-    });
+    await autoArchive(env, t, set);
   }
 }
 
@@ -2276,8 +2197,8 @@ async function alertWrapUps(env) {
 // issue on that repo with everything filled in but the host. Submitting it
 // is the approval, and .github/workflows/archive.yml does the rest. The
 // workflow checks the issue's author can push to the repo, so the gate is
-// still push access. Unset, null, and the alert gives the archive tool's
-// command. `set`: {name, host} when the tournament was a mirror of a
+// still push access. Unset, null, and the board gives no Archive link
+// (tools/archive.mjs does it by hand). `set`: {name, host} when the tournament was a mirror of a
 // question set, which fills in the set (the archive shows a set's sites
 // together) and the host the set's editor gave the mirror, as host and
 // site label both.
@@ -2311,7 +2232,7 @@ export function archiveUrl(env, t, set = null) {
 // belonging to someone the workflow lets archive (push access) — the
 // wrap-up opens the archive issue itself, and .github/workflows/archive.yml
 // takes it from there. Never a sim (DIR_HIDE_PREFIX). Answers the issue's
-// URL, or null (the alert then offers the button as before).
+// URL, or null.
 const autoArchiveOn = (env) => Boolean(archiveRepo(env) && (env.ARCHIVE_TOKEN || '').trim());
 async function autoArchive(env, t, set) {
   const repo = archiveRepo(env);
@@ -2329,22 +2250,25 @@ async function autoArchive(env, t, set) {
 }
 
 /* The board: one message that lists the tournaments by phase — Setting
-   up, Running, Finished (the last BOARD_DAYS days) and, apart, Sims
-   (DIR_HIDE_PREFIX) — oldest first in each, so a tournament is found
-   without scrolling back through its alerts. Dates are Discord
-   timestamps, which each reader sees in their own time zone and which
-   keep themselves current ("closes in 3 days").
+   up, Running, Finished (the last BOARD_DAYS days) — oldest first in
+   each, and under them how many sims (DIR_HIDE_PREFIX) are setting up
+   or running, as a count. Dates are Discord timestamps, which each reader
+   sees in their own time zone and which keep themselves current ("closes
+   in 3 days").
 
-   It changes when a tournament moves: created, started, finished. Then it
-   is posted afresh at the bottom of the channel (DISCORD_WEBHOOK, the
-   alerts' own) and the one before it deleted, like a tournament's alert,
-   so the channel holds one board and Discord notifies. What moved since
-   the last one is said above it ("Started: …") and marked ▶ on its line.
-   Nothing else reposts it — not games coming in, which is why a running
-   line shows when it closes rather than its round or games. The hourly
-   cron and each creation and start look; R2 (BOARD_KEY) keeps the posted
-   message's id and each tournament's phase in it, which is what the next
-   one compares against.
+   It is posted afresh at the bottom of the channel (DISCORD_WEBHOOK) when
+   a tournament is created, started or finished, and the one before it
+   deleted, so the channel holds one board and Discord notifies. What
+   moved is said above it ("Started: …", what a notification shows) and
+   in a card at its top, one per kind of move, colored like the section
+   it moved into. Anything else that changes the board — a sim moving, a
+   never-started tournament or an old finished one leaving it — edits it
+   in place, which Discord does not notify. Games coming in change
+   nothing, which is why a running line shows when it closes rather than
+   its round or games. The hourly cron and each creation and start look;
+   R2 (BOARD_KEY) keeps the posted message's id, each tournament's phase
+   in it, which is what the next look compares against, and the phases
+   before it was posted, which an edit draws its cards against.
 
    A finished tournament with a public page and games has an Archive link
    beside it: WORKER_URL/go/archive/<slug>, which sends the reader on to
@@ -2360,91 +2284,102 @@ const BOARD_EMBED_MAX = 4000;
 const BOARD_TOTAL_MAX = 5600;
 const BOARD_CONTENT_MAX = 1800;
 
-function boardWebhook(env) {
-  return (env.DISCORD_WEBHOOK || '').trim();
-}
-
 // Markdown in a tournament's name is shown, not obeyed
 const mdEsc = (v) => String(v).replace(/[\\`*_~|[\]()<>#@:]/g, (c) => '\\' + c);
 
 const BOARD_CHANGE = { setup: 'New', running: 'Started', finished: 'Finished' };
 
-// The board for `rows` (refreshBoard's query) at `now`: {body, phases}.
-// `prev`: the phases the last board showed ({slug: phase}); a tournament
-// that is new to it, or in another phase, is a change. null: the first
-// board, nothing marked.
+// The board for `rows` (refreshBoard's query) at `now`: {body, phases,
+// moved}. `prev`: the phases the last board showed ({slug: phase}); a
+// tournament that is new to it, or in another phase, moved. Sims never
+// move: they are only counted. null: the first board, nothing moved.
+// `moved`: whether anything did, which is what reposts it.
 export function boardBody(env, rows, now = Date.now(), prev = null) {
   const ts = (ms, f = 'd') => `<t:${Math.floor(ms / 1000)}:${f}>`;
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-  const PHASE_WORD = { setup: 'setting up', running: 'running', finished: 'finished' };
   const workerUrl = (env.WORKER_URL || '').trim().replace(/\/+$/, '');
   const goArchive = archiveRepo(env) && /^https?:\/\//.test(workerUrl) ? workerUrl + '/go/archive/' : null;
   const phases = {};
-  const changes = { New: [], Started: [], Finished: [] };
-  const line = (t, phase, tagged, moved) => {
+  const sims = { running: 0, setup: 0 };
+  const line = (t, phase) => {
     const closes = closesAt(t);
     const link = t.published ? publicLink(env, t.slug) : null;
     const name = link ? `[${mdEsc(t.name)}](${link})` : `**${mdEsc(t.name)}** \`${t.slug}\``;
     const where = t.set_name ? ' · ' + mdEsc(t.set_name) + (t.site ? ': ' + mdEsc(t.site) : '') : '';
-    const archive = phase !== 'finished' || !t.published || !t.games || t.slug.startsWith(DIR_HIDE_PREFIX) ? ''
+    const archive = phase !== 'finished' || !t.published || !t.games ? ''
       : t.set_name && t.site && autoArchiveOn(env) ? ' · auto-archived'
         : goArchive ? ` · [Archive](${goArchive}${t.slug})` : '';
     const detail = phase === 'setup' ? 'setup closes ' + ts(closes, 'R')
       : phase === 'running' ? 'closes ' + ts(closes, 'R')
         : plural(t.games, 'game') + archive;
-    return `${moved ? '**▶** ' : ''}${ts(t.started || t.created)} ${name}${where} · ${tagged ? PHASE_WORD[phase] + ' · ' : ''}${detail}`;
+    return `${ts(t.started || t.created)} ${name}${where} · ${detail}`;
   };
   const phaseOf = (t) => (closesAt(t) > now ? (t.started ? 'running' : 'setup') : t.started ? 'finished' : null);
   const sections = [
     { key: 'setup', title: 'Setting up', color: ALERT_COLOR.created, lines: [] },
     { key: 'running', title: 'Running', color: ALERT_COLOR.started, lines: [] },
     { key: 'finished', title: `Finished (last ${BOARD_DAYS} days)`, color: ALERT_COLOR.finished, lines: [] },
-    { key: 'sims', title: 'Sims', color: ALERT_COLOR.unused, lines: [] },
   ];
   const by = Object.fromEntries(sections.map((x) => [x.key, x]));
+  // what moved, by what it became: a card each, above the sections
+  const cards = sections.map((x) => ({ key: x.key, title: '▶ ' + BOARD_CHANGE[x.key], color: x.color, lines: [], names: [] }));
+  const cardOf = Object.fromEntries(cards.map((x) => [x.key, x]));
   for (const t of [...rows].sort((a, b) => (a.started || a.created) - (b.started || b.created))) {
     const phase = phaseOf(t);
     if (!phase) continue; // never started: not news
     phases[t.slug] = phase;
+    if (t.slug.startsWith(DIR_HIDE_PREFIX)) {
+      if (phase !== 'finished') sims[phase]++;
+      continue;
+    }
+    by[phase].lines.push(line(t, phase));
     // new to the board, or in another phase: what it became (a tournament
     // first seen already running is "Started", not "New")
-    const moved = prev !== null && prev[t.slug] !== phase;
-    if (moved) changes[BOARD_CHANGE[phase]].push(t.name);
-    const sim = t.slug.startsWith(DIR_HIDE_PREFIX);
-    (sim ? by.sims : by[phase]).lines.push(line(t, phase, sim, moved));
+    if (prev !== null && prev[t.slug] !== phase) {
+      cardOf[phase].lines.push(line(t, phase));
+      cardOf[phase].names.push(t.name);
+    }
   }
-  // over Discord's limits: the oldest lines go first, finished and sims
-  // before anything still running
-  const size = () => sections.reduce((n, x) => n + x.lines.join('\n').length + x.title.length + 40, 0);
-  for (const x of sections) x.dropped = 0;
-  for (const key of ['sims', 'finished', 'setup', 'running']) {
-    const x = by[key];
+  const moved = cards.filter((x) => x.lines.length);
+  // over Discord's limits: the oldest lines go first, finished before
+  // anything still running, and what moved last of all
+  const all = [...moved, ...sections];
+  const size = () => all.reduce((n, x) => n + x.lines.join('\n').length + x.title.length + 40, 0);
+  for (const x of all) x.dropped = 0;
+  for (const x of [by.finished, by.setup, by.running, ...moved]) {
     while (x.lines.length && (size() > BOARD_TOTAL_MAX || x.lines.join('\n').length > BOARD_EMBED_MAX)) {
       x.lines.shift();
       x.dropped++;
     }
   }
-  let content = Object.entries(changes).filter(([, names]) => names.length)
-    .map(([word, names]) => `**${word}:** ${names.map(mdEsc).join(', ')}`).join('\n');
+  let content = moved.map((x) => `**${BOARD_CHANGE[x.key]}:** ${x.names.map(mdEsc).join(', ')}`).join('\n');
   if (content.length > BOARD_CONTENT_MAX) content = content.slice(0, BOARD_CONTENT_MAX).replace(/[,\s][^,\n]*$/, '') + ' …';
+  const simCount = [sims.running ? sims.running + ' running' : null, sims.setup ? sims.setup + ' setting up' : null].filter(Boolean);
   return {
     phases,
+    moved: moved.length > 0,
     body: {
       ...(content ? { content } : {}),
       // the names above are text: nobody is pinged by one
       allowed_mentions: { parse: [] },
-      embeds: sections.map((x) => ({
-        title: `${x.title} (${x.lines.length + x.dropped})`,
-        color: x.color,
-        description: [x.dropped ? `+${x.dropped} older` : null, ...x.lines].filter(Boolean).join('\n') || 'None',
-      })),
+      embeds: [
+        ...moved.map((x) => ({
+          title: x.title, color: x.color,
+          description: [x.dropped ? `+${x.dropped} more` : null, ...x.lines].filter(Boolean).join('\n'),
+        })),
+        ...sections.map((x) => ({
+          title: `${x.title} (${x.lines.length + x.dropped})`,
+          color: x.color,
+          description: [x.dropped ? `+${x.dropped} older` : null, ...x.lines].filter(Boolean).join('\n') || 'None',
+        })),
+        { title: `Sims (${sims.running + sims.setup})`, color: ALERT_COLOR.unused, description: simCount.join(' · ') || 'None' },
+      ],
     },
   };
 }
 
 async function refreshBoard(env) {
-  const url = boardWebhook(env);
-  if (!url) return;
+  if (!alertsEnabled(env)) return;
   try {
     const now = Date.now();
     const { results } = await env.DB.prepare(
@@ -2457,31 +2392,36 @@ async function refreshBoard(env) {
     ).bind(now - BOARD_DAYS * 86400000).all();
     const keptObj = await env.DATA.get(BOARD_KEY);
     const kept = (keptObj && await keptObj.json().catch(() => null)) || {};
-    const prev = kept.phases && typeof kept.phases === 'object' ? kept.phases : null;
-    const { body, phases } = boardBody(env, results, now, prev);
-    // only a tournament moving reposts it (or a board never posted)
+    const asMap = (v) => (v && typeof v === 'object' ? v : null);
+    const prev = asMap(kept.phases);
+    const { body, phases, moved } = boardBody(env, results, now, prev);
     const same = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
     const oldId = kept.id && /^\d{5,25}$/.test(String(kept.id)) ? String(kept.id) : null;
     if (oldId && same(prev, phases)) return;
-    const call = (method, id, payload) => {
-      const u = new URL(url);
-      if (id) u.pathname += '/messages/' + id; else u.searchParams.set('wait', 'true');
-      return fetch(u, {
-        method, headers: payload ? { 'Content-Type': 'application/json' } : {},
-        body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(ALERT_TIMEOUT_MS),
-      });
-    };
-    const res = await call('POST', null, body);
-    if (!res.ok) { console.log('board rejected (' + res.status + ')'); return; }
-    const id = String((await res.json()).id);
+    // only a tournament moving reposts it (or a board never posted).
+    // Anything else is a silent edit, which keeps what the posted board
+    // said moved: drawn against `base`, the phases before that post.
+    const repost = !oldId || moved;
+    const base = repost ? prev : asMap(kept.base);
+    let id = oldId;
+    if (repost) {
+      const msg = await hook(env, 'POST', null, body);
+      if (!msg || !/^\d{5,25}$/.test(String(msg.id))) return;
+      id = String(msg.id);
+    } else {
+      const edit = boardBody(env, results, now, base).body;
+      // an edit leaves out nothing it means to clear
+      if (!await hook(env, 'PATCH', oldId, { content: '', ...edit })) return;
+    }
     // two looks at once (a creation and the cron): the first to record its
     // board keeps it, and the other takes its own back down
-    const put = await env.DATA.put(BOARD_KEY, JSON.stringify({ id, phases }), {
+    const put = await env.DATA.put(BOARD_KEY, JSON.stringify({ id, phases, base }), {
       httpMetadata: { contentType: 'application/json' },
       onlyIf: keptObj ? { etagMatches: keptObj.etag } : { etagDoesNotMatch: '*' },
     }).catch(() => null);
-    if (!put) { await call('DELETE', id); return; }
-    if (oldId) await call('DELETE', oldId);
+    if (!repost) return;
+    if (!put) { await hook(env, 'DELETE', id); return; }
+    if (oldId) await hook(env, 'DELETE', oldId);
   } catch (e) {
     // the name only: an "Invalid URL" message quotes the webhook
     console.log('board failed:', e.name);
@@ -2489,8 +2429,8 @@ async function refreshBoard(env) {
 }
 
 // GET /go/archive/:slug — the board's Archive link: on to the pre-filled
-// archive issue for a published tournament (what the Finished alert's
-// button opens). Everything it fills in is on the public page already.
+// archive issue for a published tournament (archiveUrl). Everything it
+// fills in is on the public page already.
 async function goArchive(env, slug) {
   const t = await env.DB.prepare('SELECT id, slug, name, started FROM tournaments WHERE slug = ?1 AND published = 1').bind(slug).first();
   if (!t || !t.started) return err(env, 404, 'not found');
@@ -3193,7 +3133,7 @@ async function startTournament(env, t, ctx) {
   ).bind(t.id, started).run();
   if (!out.meta.changes) return err(env, 409, 'already started');
   await markPub(env, t.id);
-  alertStarted(env, ctx, t);
+  alertStarted(env, ctx);
   return json(env, { started, closes: started + RUN_TTL });
 }
 
@@ -8005,8 +7945,9 @@ export default {
   // Cron (wrangler.toml [triggers]): rebuilds dirty tournaments' round
   // shards and, when configured, publishes them to the GitHub data repo.
   async scheduled(event, env, ctx) {
-    // the hourly trigger is the directory's sweep and the alerts' wrap-up,
-    // the Monday one their usage digest; everything else is the tick
+    // the hourly trigger is the directory's sweep, the auto-archive
+    // wrap-up and the Discord board's look, the Monday one the usage
+    // digest; everything else is the tick
     if (event.cron === ALERT_CRON) {
       ctx.waitUntil(dirSweep(metered(env)).catch((e) => console.log('directory sweep:', e.message)));
       ctx.waitUntil(alertWrapUps(env).then(() => refreshBoard(env)));

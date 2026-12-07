@@ -1,4 +1,4 @@
-# Archive a tournament from an issue. The Discord "Finished" alert links to
+# Archive a tournament from an issue. The Discord board's Archive link opens
 # a new issue here with the slug and date filled in, and the set and site
 # too for a mirror of a question set (worker.js archiveUrl); submitting it
 # is the approval. This runs `archive.mjs add`, gives the archive its

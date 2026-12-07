@@ -83,11 +83,12 @@ CREATE TABLE IF NOT EXISTS tournaments (
   -- holding the current rev is answered "unchanged" for the price of the
   -- admin lookup. Existing databases get it from migrate-rev.sql.
   rev INTEGER NOT NULL DEFAULT 0,
-  -- New-activity alerts (worker.js "new-activity alerts"), both written
-  -- only while a webhook is configured. alert_msg: the id of this
-  -- tournament's one message in the operator's Discord channel, so the
-  -- next step can replace it. wrapped: 1 once its closing summary has
-  -- been claimed. Existing databases get them from migrate-alertmsg.sql.
+  -- New-activity alerts (worker.js "new-activity alerts"). alert_msg:
+  -- the id of this tournament's own message in the operator's Discord
+  -- channel, from before the board replaced those; nothing writes it
+  -- now. wrapped: 1 once the hourly wrap-up has looked at it after close
+  -- (auto-archiving, with ARCHIVE_TOKEN). Existing databases get them
+  -- from migrate-alertmsg.sql.
   alert_msg TEXT,
   wrapped INTEGER NOT NULL DEFAULT 0,
   -- How far the room uploads were cleared after close (worker.js

@@ -21,6 +21,9 @@ Release Notes for 12/7/2026
 - Undo after moving a packet works.
 - Two quick changes to a packet's halves no longer lose one.
 
+[ MISC ]
+- The operator's Discord alerts are one list of tournaments, posted again when one is created, started or finished.
+
 Release Notes for 12/6/2026
 
 [ HUB ]

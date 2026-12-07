@@ -19,14 +19,17 @@
 // and answers its id, and a PATCH or DELETE on that id edits or removes
 // it. So what the suite checks is what the channel would look like.
 //
-// What it pins down: a tournament has one message, which follows it from
-// New to Started to Finished (each step a fresh post, the old one
-// deleted); games coming in announce nothing; the hourly wrap-up
-// summarizes a closed tournament once and quietly relabels one that was
-// never started; the Monday digest reports the week's usage against the
-// Free plan's limits, and says so when Cloudflare refuses a section; no
-// credential ever leaves the Worker; and a webhook that is refusing
-// connections cannot fail the request it rode on.
+// What it pins down: tournaments post no messages of their own, only the
+// board, which is posted afresh (the old one deleted) when one is created,
+// started or finished, says what moved above itself and in a card at its
+// top, and keeps that through a silent edit; sims are a count, changed by
+// an edit; a tournament leaving the board unfinished leaves by an edit;
+// games coming in announce nothing; a new question set gets a message of
+// its own; the hourly wrap-up archives a set's site once; the Monday
+// digest reports the week's usage against the Free plan's limits, and
+// says so when Cloudflare refuses a section; no credential ever leaves
+// the Worker; and a webhook that is refusing connections cannot fail the
+// request it rode on.
 
 import { createServer } from 'node:http';
 import { BASE, call, d1exec, d1row, ok, summary } from './e2e_lib.js';
@@ -36,15 +39,15 @@ const HOOK_PORT = Number(process.env.QBTD_HOOK_PORT || 8798);
 const channel = new Map();   // message id -> its current body
 const log = [];              // every call the Worker made: { method, id, body }
 // The board (worker.js "The board") shares the channel; its traffic is
-// kept apart from the alerts'. Each change posts a new board and deletes
-// the one before.
+// kept apart from the other messages'. A move posts a new board and
+// deletes the one before; anything else edits it.
 const issues = [];           // archive issues the Worker opened
 const AUTO = process.env.QBTD_AUTO_ARCHIVE === '1';
 const board = new Map();
 let lastBoard = null;          // the board as last posted or edited
 const boardLog = [];
-const isBoard = (body) => Boolean(body && Array.isArray(body.embeds) && body.embeds.length === 4
-  && /^Setting up \(/.test(body.embeds[0].title || ''));
+const isBoard = (body) => Boolean(body && Array.isArray(body.embeds)
+  && body.embeds.some((e) => /^Setting up \(/.test(e.title || '')));
 let nextId = 100000;
 const sink = createServer((req, res) => {
   let raw = '';
@@ -154,16 +157,13 @@ async function until(cond, ms = 5000) {
 }
 // Nothing more arrived in the window an alert would have arrived in.
 async function quiet(ms = 1500) {
-  const before = log.length;
+  const before = log.length + boardLog.length;
   await new Promise((resolve) => setTimeout(resolve, ms));
-  return log.length === before;
+  return log.length + boardLog.length === before;
 }
 const embed = (id) => (channel.get(id) && channel.get(id).embeds && channel.get(id).embeds[0]) || {};
-const buttonUrls = (id) => ((channel.get(id) && channel.get(id).components) || []).flatMap((r) => r.components.map((c) => c.url));
 const status = (id) => String(embed(id).description || '').split('\n')[0];
 const titles = () => [...channel.keys()].map((id) => embed(id).title + ' / ' + status(id));
-const posts = () => log.filter((c) => c.method === 'POST').length;
-const msgOf = (tid) => d1row(`SELECT alert_msg FROM tournaments WHERE id = ${tid}`).alert_msg;
 // The hourly trigger, as wrangler dev --test-scheduled exposes it.
 async function hourly() {
   const res = await fetch(BASE + '/__scheduled?cron=' + encodeURIComponent('0 * * * *'));
@@ -171,6 +171,16 @@ async function hourly() {
   await res.text();
 }
 const DAY = 24 * 3600 * 1000;
+
+// The board as last posted or edited: its cards ("▶ Started") and
+// sections ("Running (2)") by title.
+const boardNow = () => board.get(lastBoard) || { embeds: [] };
+const boardEmbed = (prefix) => boardNow().embeds.find((e) => String(e.title).startsWith(prefix)) || {};
+const section = (prefix) => String(boardEmbed(prefix).description || '');
+const cards = () => boardNow().embeds.filter((e) => String(e.title).startsWith('▶ ')).map((e) => e.title);
+const boardPosts = () => boardLog.filter((c) => c.method === 'POST').length;
+const boardEdits = () => boardLog.filter((c) => c.method === 'PATCH').length;
+const simCount = () => Number((/^Sims \((\d+)\)$/.exec(boardEmbed('Sims (').title || '') || [])[1]);
 
 const MATCH = JSON.stringify({
   tossups_read: 20, _round: 1,
@@ -185,12 +195,15 @@ const MATCH = JSON.stringify({
 });
 
 // Other suites leave closed (backdated) tournaments behind on a shared
-// local database, and the hourly run would summarize them into this
-// suite's channel. Retire whatever is already there, as the migration
-// does for a production database.
+// local database, and the hourly run would archive them. Retire whatever
+// is already there, as the migration does for a production database.
 d1exec('UPDATE tournaments SET wrapped = 1');
 
 /* ----- created ----- */
+
+// a board to start from: the very first one marks nothing
+await hourly();
+await quiet();
 
 const slug = 'alert-' + Math.random().toString(36).slice(2, 8);
 let r = await call('/api/tournaments', { method: 'POST', json: { name: 'Alert E2E', slug } });
@@ -199,19 +212,14 @@ const A = '/a/' + r.body.admin_secret;
 const adminSecret = r.body.admin_secret;
 const tid = r.body.id;
 
-ok('creation posts one message', (await until(() => channel.size === 1)) && posts() === 1, titles());
-const created = [...channel.keys()][0];
-ok('its title is the tournament name', embed(created).title === 'Alert E2E', titles());
-ok('then its status', status(created) === 'Status: New tournament', embed(created));
-ok('then a button to the public page',
-  buttonUrls(created)[0].endsWith('/t.html?t=' + slug), channel.get(created));
-ok('the post asked for the message back, and to keep its buttons',
-  log[0].url.includes('wait=true') && log[0].url.includes('with_components=true'), log[0].url);
-ok('the message id is remembered', await until(() => msgOf(tid) === created), msgOf(tid));
-const boardNow = () => board.get(lastBoard) || { embeds: [] };
-const boardSection = (i) => String((boardNow().embeds[i] || {}).description || '');
-ok('the board is posted beside it, the tournament under Setting up',
-  await until(() => board.size === 1 && boardSection(0).includes('Alert E2E')), boardLog);
+ok('creation posts the board, the tournament under Setting up',
+  await until(() => board.size === 1 && section('Setting up').includes('Alert E2E')), boardLog);
+ok('and no message of its own', await quiet() && channel.size === 0, titles());
+ok('above the board, what changed', /^\*\*New:\*\* Alert E2E$/m.test(boardNow().content || ''), boardNow().content);
+ok('and a card for it at the top, its line as in the list', boardNow().embeds[0].title === '▶ New'
+  && section('▶ New') === section('Setting up').split('\n').find((l) => l.includes('Alert E2E')), boardNow().embeds);
+ok('linking the public page', section('▶ New').includes('/t.html?t=' + slug + ')'), section('▶ New'));
+ok('the tournament has no message id', d1row(`SELECT alert_msg FROM tournaments WHERE id = ${tid}`).alert_msg === null);
 
 /* ----- rooms ----- */
 
@@ -220,29 +228,23 @@ ok('create bucket', r.status === 200 && r.body.secret.length >= 10, r.body);
 const room1 = r.body.secret;
 r = await call(A + '/buckets', { method: 'POST', json: { room_name: 'Room 2' } });
 const room2 = r.body.secret;
-ok('adding rooms does not alert', await quiet(), log.length);
+ok('adding rooms does not alert', await quiet(), boardLog);
 
 /* ----- started ----- */
 
-// created and started are different news: starting posts afresh (Discord
-// notifies on a post, not an edit) and takes the "New" message away
+// Discord notifies on a post, not an edit: starting posts the board afresh
+let posted = boardPosts();
 r = await call(A + '/start', { method: 'POST' });
 ok('start the tournament', r.status === 200, r.body);
-ok('starting posts a new message', await until(() => posts() === 2), log.map((c) => c.method));
-ok('the channel still has one message for it',
-  (await until(() => channel.size === 1 && !channel.has(created))), [...channel.keys()]);
-const startedMsg = [...channel.keys()][0];
-ok('it says the tournament started',
-  embed(startedMsg).title === 'Alert E2E' && status(startedMsg) === 'Status: Started', titles());
-ok('with the public page button under it',
-  buttonUrls(startedMsg)[0].endsWith('/t.html?t=' + slug), channel.get(startedMsg));
-ok('the new message id is remembered', await until(() => msgOf(tid) === startedMsg), msgOf(tid));
-ok('the board is posted again, the old one deleted: the tournament under Running',
-  await until(() => board.size === 1 && boardSection(1).includes('Alert E2E') && !boardSection(0).includes('Alert E2E')), boardLog);
-ok('above it, what changed; on its line, a mark', /^\*\*Started:\*\* Alert E2E$/m.test(boardNow().content || '')
-  && boardSection(1).split('\n').find((l) => l.includes('Alert E2E')).startsWith('**▶** '), [boardNow().content, boardSection(1)]);
+ok('starting posts the board again, the old one deleted: the tournament under Running',
+  await until(() => boardPosts() === posted + 1 && board.size === 1 && section('Running').includes('Alert E2E')
+    && !section('Setting up').includes('Alert E2E')), boardLog);
+ok('above it, what changed', /^\*\*Started:\*\* Alert E2E$/m.test(boardNow().content || ''), boardNow().content);
+ok('and only that is carded', cards().join() === '▶ Started' && section('▶ Started').includes('Alert E2E'), cards());
+ok('the lists themselves are unmarked', !boardNow().embeds.filter((e) => !e.title.startsWith('▶')).some((e) => e.description.includes('▶')), boardNow().embeds);
+ok('still no message of its own', channel.size === 0, titles());
 r = await call(A + '/start', { method: 'POST' });
-ok('a second start is refused and does not alert', r.status === 409 && (await quiet()), [r.status, log.length]);
+ok('a second start is refused and does not alert', r.status === 409 && (await quiet()), [r.status, boardLog.length]);
 
 // the TD's own page is not told about the operator's bookkeeping
 r = await call(A);
@@ -257,76 +259,89 @@ const [u1, u2] = await Promise.all([
   call(`/b/${room2}/upload?round=1&name=Round_1_Alpha_Beta.qbj`, { method: 'POST', body: MATCH }),
 ]);
 ok('both rooms upload fine', u1.status === 200 && u2.status === 200, [u1.status, u2.status]);
-ok('uploads do not alert', await quiet(), log.length);
+ok('uploads do not alert', await quiet(), boardLog);
 
-/* ----- the wrap-up ----- */
+/* ----- sims are counted, quietly ----- */
+
+{
+  const sims = simCount();
+  const posts = boardPosts();
+  const edits = boardEdits();
+  const keep = boardNow().content;
+  const s = await call('/api/tournaments', { method: 'POST', json: { name: 'Sim E2E', slug: 'qbtd-sim-' + Math.random().toString(36).slice(2, 8) } });
+  ok('a sim starts', s.status === 200, s.body);
+  ok('the board counts it, by an edit, which does not notify',
+    await until(() => simCount() === sims + 1) && boardPosts() === posts && boardEdits() === edits + 1, boardLog);
+  ok('a sim is never listed', !JSON.stringify(boardNow()).includes('Sim E2E'), boardNow());
+  ok('the edit keeps what the board was posted for', boardNow().content === keep && cards().join() === '▶ Started', [boardNow().content, cards()]);
+}
+
+/* ----- finished ----- */
 
 // games coming in are not news to the board either
 const boardCalls = boardLog.length;
 await hourly();
-ok('a running tournament is not wrapped up', await quiet(), titles());
-ok('an hour with no tournament moving leaves the board alone', boardLog.length === boardCalls, boardLog);
+ok('an hour with no tournament moving leaves the board alone', await quiet() && boardLog.length === boardCalls, boardLog);
 
 // its 72 hours ran out an hour ago
+posted = boardPosts();
 d1exec(`UPDATE tournaments SET started = ${Date.now() - 3 * DAY - 3600 * 1000} WHERE id = ${tid}`);
 await hourly();
-ok('the wrap-up posts a new message', await until(() => posts() === 3), log.map((c) => c.method));
-ok('and it is again the only one', await until(() => channel.size === 1 && !channel.has(startedMsg)), [...channel.keys()]);
-const done = [...channel.keys()][0];
-ok('it says the tournament finished',
-  embed(done).title === 'Alert E2E' && status(done) === 'Status: Finished', titles());
-ok('the board moves it to Finished, and says so', await until(() => boardSection(2).includes('Alert E2E') && boardSection(2).includes('2 games')
-  && /\*\*Finished:\*\* Alert E2E/.test(boardNow().content || '')), boardNow());
-ok('it counts rooms, games and rounds',
-  embed(done).description.includes('2 rooms, 2 games, 1 round'), embed(done).description);
-ok('it says how to archive it',
-  embed(done).description.includes('node tools/archive.mjs add ' + slug)
-    || buttonUrls(done).some((u) => u.includes(encodeURIComponent('slug: ' + slug))), channel.get(done));
+ok('the hourly look posts the board: the tournament under Finished, with its games',
+  await until(() => boardPosts() === posted + 1 && section('Finished').includes('Alert E2E') && section('Finished').includes('2 games')), boardNow());
+ok('what changed, above it and carded', /^\*\*Finished:\*\* Alert E2E$/m.test(boardNow().content || '') && cards().join() === '▶ Finished', [boardNow().content, cards()]);
+ok('beside it, the Archive link', section('▶ Finished').includes('/go/archive/' + slug + ')'), section('▶ Finished'));
+ok('no message of its own', channel.size === 0, titles());
 ok('a tournament outside a set is never archived without a person', issues.length === 0, issues);
-ok('the tournament is marked wrapped',
-  d1row(`SELECT wrapped FROM tournaments WHERE id = ${tid}`).wrapped === 1);
 await hourly();
-ok('a second hourly run says nothing more', await quiet(), titles());
+ok('a second hourly run says nothing more', await quiet(), boardLog);
 
-// never started: its setup week ran out, and that is not news — the "New"
-// message is relabelled where it stands
+// never started: its setup week ran out, and that is not news — it leaves
+// the board by an edit
 const slugU = 'alert-' + Math.random().toString(36).slice(2, 8);
 r = await call('/api/tournaments', { method: 'POST', json: { name: 'Unused E2E', slug: slugU } });
 const tidU = r.body.id;
 const secretU = r.body.admin_secret;
-ok('a second tournament gets its own message', await until(() => channel.size === 2), titles());
-const unusedMsg = [...channel.keys()].find((id) => id !== done);
-const before = posts();
+ok('a second tournament reposts the board', await until(() => section('▶ New').includes('Unused E2E')), cards());
+posted = boardPosts();
+let edited = boardEdits();
 d1exec(`UPDATE tournaments SET created = ${Date.now() - 8 * DAY} WHERE id = ${tidU}`);
 await hourly();
-ok('an unused tournament is relabelled in place',
-  (await until(() => status(unusedMsg) === 'Status: Never started')) && posts() === before
-    && embed(unusedMsg).title === 'Unused E2E',
-  titles());
-ok('by an edit, which does not notify', log[log.length - 1].method === 'PATCH', log[log.length - 1].method);
+ok('an unused tournament leaves the board by an edit, which does not notify',
+  await until(() => boardEdits() === edited + 1) && boardPosts() === posted && !section('Setting up').includes('Unused E2E'), boardLog);
+// it was what the board was posted for: its card and the line above go with it
+ok('and takes its card with it', !boardNow().content && cards().length === 0, [boardNow().content, cards()]);
 
-// a tournament that closed long ago is left alone (the webhook was off, or
-// the row predates the columns): no backlog on the day alerts go on
+// a tournament that closed long ago is off the board altogether
 const slugO = 'alert-' + Math.random().toString(36).slice(2, 8);
 r = await call('/api/tournaments', { method: 'POST', json: { name: 'Old E2E', slug: slugO } });
 const tidO = r.body.id;
 const secretO = r.body.admin_secret;
-await until(() => channel.size === 3);
 await call('/a/' + secretO + '/start', { method: 'POST' });
-await until(() => titles().includes('Old E2E / Status: Started'));
+await until(() => section('Running').includes('Old E2E'));
+posted = boardPosts();
 d1exec(`UPDATE tournaments SET created = ${Date.now() - 40 * DAY}, started = ${Date.now() - 30 * DAY} WHERE id = ${tidO}`);
 await hourly();
-ok('a tournament closed weeks ago is not summarized',
-  (await quiet()) && titles().includes('Old E2E / Status: Started'), titles());
+ok('a tournament closed weeks ago leaves quietly, never shown finished',
+  await until(() => !section('Running').includes('Old E2E')) && boardPosts() === posted && !section('Finished').includes('Old E2E'), boardNow());
 
-/* ----- a set's site: archived without asking, once ARCHIVE_TOKEN is set ----- */
+/* ----- a question set: a message of its own ----- */
 
 {
-  const sr = await call('/api/sets', { method: 'POST', json: { name: 'Alert Set', slug: 'alert-set-' + Math.random().toString(36).slice(2, 8) } });
+  const setSlug = 'alert-set-' + Math.random().toString(36).slice(2, 8);
+  const sr = await call('/api/sets', { method: 'POST', json: { name: 'Alert Set', slug: setSlug } });
+  ok('a new set posts its own message', await until(() => titles().includes('Alert Set / Status: New set')), titles());
+  const setMsg = [...channel.keys()].find((id) => embed(id).title === 'Alert Set');
+  ok('naming its slug', embed(setMsg).description === 'Status: New set\n`' + setSlug + '`', embed(setMsg));
+
+  /* ----- a set's site: archived without asking, once ARCHIVE_TOKEN is set ----- */
+
   const SS = '/s/' + sr.body.admin_secret;
   const inv = await call(`${SS}/mirrors`, { method: 'POST', json: { name: 'Elm Hall', host: 'Elm Hall' } });
   const started = await call('/i/' + inv.body.invite, { method: 'POST', json: {} });
   ok('a set\'s site starts', started.status === 200 && started.body.name === 'Alert Set @ Elm Hall', started.body);
+  ok('it is on the board, not in a message of its own',
+    await until(() => section('▶ New').includes('Alert Set \\@ Elm Hall')) && channel.size === 1, titles());
   const SA = '/a/' + started.body.admin_secret;
   const room = (await call(SA + '/buckets', { method: 'POST', json: { room_name: 'Room 1' } })).body.secret;
   await call(SA + '/start', { method: 'POST' });
@@ -334,19 +349,19 @@ ok('a tournament closed weeks ago is not summarized',
   d1exec(`UPDATE tournaments SET started = ${Date.now() - 3 * DAY - 3600 * 1000} WHERE id = ${started.body.id}`);
   const had = issues.length;
   await hourly();
-  const siteMsg = () => [...channel.keys()].find((id) => embed(id).title === 'Alert Set @ Elm Hall' && /Finished/.test(status(id)));
-  await until(() => siteMsg());
+  await until(() => section('▶ Finished').includes('Alert Set \\@ Elm Hall'));
   if (AUTO) {
-    ok('the wrap-up opens the site\'s archive issue itself', issues.length === had + 1
+    ok('the wrap-up opens the site\'s archive issue itself', await until(() => issues.length === had + 1)
       && issues[issues.length - 1].auth === 'Bearer e2e-archive' && issues[issues.length - 1].body.title === 'Archive Alert Set @ Elm Hall'
       && issues[issues.length - 1].body.body.split('\n').slice(2, 5).join('|') === 'host: Elm Hall|set: Alert Set|site: Elm Hall', issues);
-    ok('and its alert says so, linking to it', status(siteMsg()) === 'Status: Finished, archiving'
-      && buttonUrls(siteMsg()).some((u) => u.endsWith('/issues/' + issues.length)), channel.get(siteMsg()));
-    ok('the board says it is archived', await until(() => /Alert Set \\@ Elm Hall.* · auto-archived/.test(boardSection(2))), boardSection(2));
+    ok('the board says it is archived', /Alert Set \\@ Elm Hall.* · auto-archived/.test(section('Finished')), section('Finished'));
+    ok('the site is marked wrapped, so it is archived once',
+      d1row(`SELECT wrapped FROM tournaments WHERE id = ${started.body.id}`).wrapped === 1);
+    await hourly();
+    ok('a second hourly run opens no second issue', await quiet() && issues.length === had + 1, issues);
   } else {
-    ok('without ARCHIVE_TOKEN a set\'s site gets the Archive it button', issues.length === had
-      && buttonUrls(siteMsg()).some((u) => u.includes(encodeURIComponent('set: Alert Set'))), channel.get(siteMsg()));
-    ok('and an Archive link on the board', await until(() => /Alert Set \\@ Elm Hall.*\[Archive\]\([^)]*\/go\/archive\//.test(boardSection(2))), boardSection(2));
+    ok('without ARCHIVE_TOKEN nothing is archived', issues.length === had, issues);
+    ok('and the board has an Archive link', /Alert Set \\@ Elm Hall.*\[Archive\]\([^)]*\/go\/archive\//.test(section('Finished')), section('Finished'));
     const go = await fetch(`${BASE}/go/archive/${started.body.slug}`, { redirect: 'manual' });
     const to = go.headers.get('location') || '';
     ok('which goes on to the pre-filled issue', go.status === 302 && to.startsWith('https://github.com/qbsuite/qb-td/issues/new?')
@@ -396,14 +411,14 @@ const digests = () => [...channel.keys()].filter((id) => String(embed(id).title)
 
 /* ----- what must never go out ----- */
 
-const sent = JSON.stringify(log);
+const sent = JSON.stringify([log, [...board.values()]]);
 ok('no admin secret in any alert',
   !sent.includes(adminSecret) && !sent.includes(secretU) && !sent.includes(secretO));
 ok('no room secret in any alert', !sent.includes(room1) && !sent.includes(room2));
 
 /* ----- a webhook that is down ----- */
 
-// The alert is a nicety; the tournament it rode on is not. With nothing
+// The board is a nicety; the tournament it rode on is not. With nothing
 // listening, creation, start, upload and the hourly run must all still work.
 await new Promise((resolve) => sink.close(resolve));
 const slug2 = 'alert-' + Math.random().toString(36).slice(2, 8);
@@ -419,8 +434,7 @@ r = await call(`/b/${r.body.secret}/upload?round=1&name=Round_1_Alpha_Beta.qbj`,
 ok('upload survives a dead webhook', r.status === 200 && r.body.error === null, r.body);
 d1exec(`UPDATE tournaments SET started = ${Date.now() - 3 * DAY - 3600 * 1000} WHERE id = ${tid2}`);
 await hourly();
-ok('the hourly run survives a dead webhook',
-  await until(() => d1row(`SELECT wrapped FROM tournaments WHERE id = ${tid2}`).wrapped === 1));
+ok('the hourly run survives a dead webhook', (await fetch(BASE + '/pub/nope')).status === 404);
 await monday();
 ok('the digest survives a dead webhook and a dead Cloudflare', (await fetch(BASE + '/pub/nope')).status === 404);
 ok('the ordinary tick still runs', (await fetch(BASE + '/__scheduled')).ok);

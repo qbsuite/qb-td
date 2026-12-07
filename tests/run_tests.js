@@ -3117,27 +3117,16 @@ test('the Finished alert\'s archive link is a pre-filled issue, with ARCHIVE_REP
   assert.deepEqual(n.searchParams.get('body').split('\n').slice(2, 5), ['host: ', 'set: 2026 Penn Bowl', 'site: ']);
 });
 
-test('alert messages: links are buttons, a slug is text, a long URL a Markdown link', () => {
-  const page = 'https://qbsuite.github.io/qb-td/app/t.html?t=x';
-  const b = alertBody({ kind: 'finished', name: 'X', status: 'Finished', link: page,
-    more: ['2 rooms'], buttons: [{ label: 'Archive it', url: 'https://github.com/a/b/issues/new?title=X', emoji: '📦' }] });
-  assert.equal(b.embeds[0].description, 'Status: Finished\n2 rooms');
-  assert.deepEqual(b.components, [{ type: 1, components: [
-    { type: 2, style: 5, label: 'Player page', url: page, emoji: { name: '🌐' } },
-    { type: 2, style: 5, label: 'Archive it', url: 'https://github.com/a/b/issues/new?title=X', emoji: { name: '📦' } },
-  ] }]);
-  // a set's slug, before there is a page to link
-  const set = alertBody({ kind: 'created', name: 'S', status: 'New set', link: '`s-1`' });
+test('a message of its own: the name, its status, then the lines under it', () => {
+  // a new question set (not on the board) and the usage digest
+  const set = alertBody({ kind: 'created', name: 'S', status: 'New set', more: ['`s-1`'] });
+  assert.equal(set.embeds[0].title, 'S');
   assert.equal(set.embeds[0].description, 'Status: New set\n`s-1`');
-  assert.deepEqual(set.components, []);
-  // Discord refuses the whole message for one button URL over 512 characters
-  const long = 'https://github.com/a/b/issues/new?title=' + 'x'.repeat(500) + '(y)';
-  const l = alertBody({ kind: 'finished', name: 'X', status: 'Finished', link: page, buttons: [{ label: 'Archive it', url: long }] });
-  assert.equal(l.components[0].components.length, 1);
-  assert.ok(l.embeds[0].description.endsWith('[Archive it](' + long.replace('(y)', '%28y%29') + ')'), l.embeds[0].description);
+  assert.ok(!('components' in set));
+  assert.equal(alertBody({ kind: 'watch', name: 'Usage', status: 'Worth watching' }).embeds[0].description, 'Status: Worth watching');
 });
 
-test('the Discord board: phases oldest first, sims apart, never-started left out', () => {
+test('the Discord board: phases oldest first, sims counted, never-started left out', () => {
   const { boardBody } = workerExports;
   const env = { PAGES_URL: 'https://qbsuite.github.io/qb-td/app' };
   const H = 3600 * 1000;
@@ -3148,10 +3137,13 @@ test('the Discord board: phases oldest first, sims apart, never-started left out
     { slug: 'fall-novice', name: 'Fall *Novice*', created: now - 2 * H, started: null, published: 0, current_round: 1, games: 0 },
     { slug: 'acf-fall-uiuc', name: 'ACF Fall', created: now - 6 * 24 * H, started: now - 5 * 24 * H, published: 1, current_round: 9, games: 40 },
     { slug: 'qbtd-sim-1206', name: 'Sim', created: now - 3 * H, started: now - 2 * H, published: 1, current_round: 2, games: 6 },
+    { slug: 'qbtd-sim-1206b', name: 'Sim B', created: now - 3 * H, started: now - 2 * H, published: 1, current_round: 2, games: 6 },
+    { slug: 'qbtd-sim-1206c', name: 'Sim C', created: now - H, started: null, published: 0, current_round: 1, games: 0 },
+    { slug: 'qbtd-sim-1120', name: 'Sim D', created: now - 17 * 24 * H, started: now - 10 * 24 * H, published: 1, current_round: 9, games: 50 },
     { slug: 'early-open', name: 'Early Open', created: now - 50 * H, started: now - 10 * H, published: 1, current_round: 6, games: 30 },
   ];
-  const { body: b, phases } = boardBody(env, rows, now);
-  assert.deepEqual(b.embeds.map((e) => e.title), ['Setting up (1)', 'Running (2)', 'Finished (last 14 days) (1)', 'Sims (1)']);
+  const { body: b, phases, moved } = boardBody(env, rows, now);
+  assert.deepEqual(b.embeds.map((e) => e.title), ['Setting up (1)', 'Running (2)', 'Finished (last 14 days) (1)', 'Sims (3)']);
   const [setup, running, finished, sims] = b.embeds.map((e) => e.description.split('\n'));
   assert.match(setup[0], /\*\*Fall \\\*Novice\\\*\*\* `fall-novice` · setup closes <t:\d+:R>$/);
   // oldest first: Early Open started before Yale
@@ -3159,9 +3151,13 @@ test('the Discord board: phases oldest first, sims apart, never-started left out
   // a running line says when it closes, not its games: those don't repost the board
   assert.match(running[1], / · Winter Open 2027: Yale · closes <t:\d+:R>$/);
   assert.match(finished[0], /ACF Fall.* · 40 games$/);
-  assert.match(sims[0], /Sim.* · running · closes/);
+  // sims are a count of the ones setting up or running, never a list
+  assert.deepEqual(sims, ['2 running · 1 setting up']);
+  assert.ok(!/qbtd-sim|Sim [BCD]|\[Sim\]/.test(JSON.stringify(b)), 'no sim by name');
+  assert.equal(phases['qbtd-sim-1206'], 'running');
   // the first board marks nothing, and says nothing above itself
-  assert.ok(!b.content && !JSON.stringify(b).includes('▶'));
+  assert.ok(!b.content && !moved && !JSON.stringify(b).includes('▶'));
+  assert.equal(boardBody(env, rows.filter((t) => !t.slug.startsWith('qbtd-sim-')), now).body.embeds[3].description, 'None');
   assert.deepEqual(b.allowed_mentions, { parse: [] });
   assert.equal(phases['acf-fall-uiuc'], 'finished');
   assert.equal(phases['asdf-1'], undefined);
@@ -3182,7 +3178,7 @@ test('set locks: three settings lock both ways; Set is clear opens every site', 
   assert.deepEqual(setLocks({ locks: { catStats: 'off' }, clear: true }), { catStats: 'off', statsOpen: 'on' });
 });
 
-test('the board: what moved since the last one is said above it and marked on its line', () => {
+test('the board: what moved since the last one is said above it and carded at its top', () => {
   const { boardBody } = workerExports;
   const env = { PAGES_URL: 'https://p/app' };
   const H = 3600 * 1000;
@@ -3192,18 +3188,33 @@ test('the board: what moved since the last one is said above it and marked on it
     { slug: 'acf', name: 'ACF Fall', created: now - 6 * 24 * H, started: now - 5 * 24 * H, published: 1, games: 40 },
     { slug: 'new-one', name: 'Spring *Open*', created: now - H, started: null, published: 0, games: 0 },
     { slug: 'same', name: 'Same', created: now - 40 * H, started: null, published: 0, games: 0 },
+    { slug: 'qbtd-sim-9', name: 'Sim', created: now - 2 * H, started: now - H, published: 1, games: 0 },
   ];
   const prev = { yale: 'setup', acf: 'running', same: 'setup' };
-  const { body, phases } = boardBody(env, rows, now, prev);
+  const { body, phases, moved } = boardBody(env, rows, now, prev);
+  assert.ok(moved);
   assert.equal(body.content, '**New:** Spring \\*Open\\*\n**Started:** Winter \\@ Yale\n**Finished:** ACF Fall');
-  const [setup, running, finished] = body.embeds.map((e) => e.description.split('\n'));
-  assert.ok(setup.find((l) => l.includes('new-one')).startsWith('**▶** '));
-  assert.ok(!setup.find((l) => l.includes('Same')).includes('▶'), setup);
-  assert.ok(running[0].startsWith('**▶** ') && finished[0].startsWith('**▶** '));
-  assert.deepEqual(phases, { yale: 'running', acf: 'finished', 'new-one': 'setup', same: 'setup' });
-  // nothing moved: nothing said, nothing marked
-  const again = boardBody(env, rows, now, phases).body;
-  assert.ok(!again.content && !JSON.stringify(again).includes('▶'));
+  // a card for each kind of move, colored like the section it moved into, then the sections
+  assert.deepEqual(body.embeds.map((e) => e.title),
+    ['▶ New', '▶ Started', '▶ Finished', 'Setting up (2)', 'Running (1)', 'Finished (last 14 days) (1)', 'Sims (1)']);
+  assert.deepEqual(body.embeds.slice(0, 3).map((e) => e.color), body.embeds.slice(3, 6).map((e) => e.color));
+  const [nw, started, finished, setup, running, fin] = body.embeds.map((e) => e.description.split('\n'));
+  assert.equal(nw.length, 1);
+  assert.ok(nw[0].includes('new-one') && started[0].includes('Winter') && finished[0].includes('ACF Fall'));
+  // the card's line is the tournament's line in its section, which is left unmarked
+  assert.equal(started[0], running[0]);
+  assert.equal(finished[0], fin[0]);
+  assert.ok(setup.some((l) => l.includes('Same')) && !JSON.stringify(body.embeds.slice(3)).includes('▶'));
+  assert.deepEqual(phases, { yale: 'running', acf: 'finished', 'new-one': 'setup', same: 'setup', 'qbtd-sim-9': 'running' });
+  // nothing moved: nothing said, no cards
+  const again = boardBody(env, rows, now, phases);
+  assert.ok(!again.moved && !again.body.content && !JSON.stringify(again.body).includes('▶'));
+  // a sim moving is not a move: it is only counted
+  const sims = boardBody(env, rows, now, { ...phases, 'qbtd-sim-9': 'setup' });
+  assert.ok(!sims.moved && !sims.body.content);
+  // nor is a tournament leaving the board
+  const gone = boardBody(env, rows.filter((t) => t.slug !== 'same'), now, phases);
+  assert.ok(!gone.moved && !gone.body.content);
 });
 
 test('the board: an Archive link beside a finished tournament, through the Worker', () => {
