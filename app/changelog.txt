@@ -1,3 +1,24 @@
+Release Notes for 12/8/2026
+
+[ ROOM PAGE ]
+- Each round lists its saved games: this laptop's, and the room's upload. Each has its own Continue.
+- A game can be continued from its upload on another laptop. Finished games continue too, to correct them.
+- Each line says how far the game got and whether it was exported.
+- Start a new game brings back the teams and Start. Back returns to the saved games.
+- Round buttons mark a game in (✓) or played partway (a ring).
+
+[ BUZZER ]
+- The player sheet shows the running score of the player's room, with the cycle it is on. Settings: Score Show/Hide.
+- Tutorials' Example Tournament has a Buzzer to try, with Simulate other buzzes.
+- Colors: Custom, with a color for Buzz, Buzzed and Locked.
+- Team and player names up to 120 characters work in buzzer rooms and live scores.
+
+[ LIVE HUB ]
+- Rooms with no game in the open round show their running score from the round before.
+
+[ PUBLIC PAGE ]
+- A game uploaded partway keeps its live score until the finished game comes in.
+
 Release Notes for 12/7/2026
 
 [ SETS ]

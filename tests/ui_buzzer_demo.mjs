@@ -103,7 +103,10 @@ await c.click('#demoreset');
 await sleep(500);
 ok('Reset demo data forgets who the player was, but keeps their buzzer settings', await c.js(`!localStorage.getItem('qbtdBuzzerDemo') && !!localStorage.getItem('qbtdBuzzerCustom')`));
 
-const outside = demoReqs.filter((r) => !r.url.startsWith(BASE) && !r.url.startsWith('data:') && !r.url.startsWith('blob:'));
+// (the Tutorials page, opened above for Reset demo data, shows its videos'
+// YouTube thumbnails, loaded lazily as they scroll into view: not the demo's)
+const outside = demoReqs.filter((r) => !r.url.startsWith(BASE) && !r.url.startsWith('data:') && !r.url.startsWith('blob:')
+  && !r.url.startsWith('https://i.ytimg.com/vi/'));
 ok('the demo asks nothing of any server', !outside.length, outside.map((r) => r.url));
 ok('no page errors', !c.errors.length, c.errors);
 
