@@ -325,8 +325,11 @@ function lineHtml(slot, name, pts, won, lost, { short = false, game = null, lead
 
 // A game still being played: its room's live score, as [points of a,
 // points of b, the score], when the room is reading this round with these
-// two teams. null once the game is in (its result shows instead), or
-// when there is no live room.
+// two teams. null once the game is finished (its result shows instead),
+// or when there is no live room. An upload made partway through (Upload
+// pressed mid-game, MODAQ's timed export) leaves the room's score running,
+// and the score ends only with the finished game's upload, so a running
+// score wins over a result that is already in.
 function liveScoreOf(g, round, a, b) {
   if (!liveScores.size || !a || !b || !schedule) return null;
   const room = schedule.rooms[g.room];
@@ -342,9 +345,9 @@ function gameLines(g, round, results, short = false) {
   const a = slotText(g.a);
   const b = slotText(g.b);
   const m = a && b && g.a.team && g.b.team ? resultFor(results, round, a, b) : null;
+  const lv = liveScoreOf(g, round, a, b);
+  if (lv) return liveLines(g, a, b, lv, short);
   if (!m) {
-    const lv = liveScoreOf(g, round, a, b);
-    if (lv) return liveLines(g, a, b, lv, short);
     return [lineHtml(g.a, a, null, false, false, { short }), lineHtml(g.b, b, null, false, false, { short })];
   }
   const ma = m.teams.find((t) => t.name === a);
@@ -486,9 +489,9 @@ function renderTeamView(box, team) {
         const oppSlot = slotText(g.a) === team ? g.b : g.a;
         const opp = slotText(oppSlot);
         const room = roomName(g);
-        const m = g.a && g.a.team && g.b && g.b.team ? resultFor(results, round, g.a.team, g.b.team) : null;
+        const lv = liveScoreOf(g, round, slotText(g.a), slotText(g.b));
+        const m = !lv && g.a && g.a.team && g.b && g.b.team ? resultFor(results, round, g.a.team, g.b.team) : null;
         let result = '<span class="muted">–</span>';
-        const lv = !m ? liveScoreOf(g, round, slotText(g.a), slotText(g.b)) : null;
         if (lv) {
           const [pa, pb] = slotText(g.a) === team ? lv : [lv[1], lv[0]];
           result = `<a href="#" class="livescore" data-live="${lv[2].room}" title="Scoresheet">${pa}–${pb}</a>`;

@@ -528,10 +528,16 @@ function ensureHubLive(t) {
 // opens the next round once every room has started this one, so the Live
 // view is usually a round ahead of the games being read: a room still
 // reading an earlier round shows that game's score here, with its round.
+// A room with no game in the open round (a bye, or the rooms a Finals
+// round leaves out while they read the last prelim round) passes no
+// teams: "No game this round" until a score of its arrives.
 function plannedHtml(bid, round, [ta, tb]) {
   const s = hubLive.get(bid);
   const at = `data-lp="${bid}" data-lpr="${round}" data-lpa="${esc(ta)}" data-lpb="${esc(tb)}"`;
-  if (!s || !(s.round <= round)) return `<span ${at}>${esc(ta)} <span class="muted">v</span> ${esc(tb)}</span>`;
+  if (!s || !(s.round <= round)) {
+    return ta || tb ? `<span ${at}>${esc(ta)} <span class="muted">v</span> ${esc(tb)}</span>`
+      : `<span ${at}><span class="muted">No game this round</span></span>`;
+  }
   // the planned teams, either way round; a room reading another matchup
   // (or a placeholder still in the schedule) shows the teams it reads
   const [na, pa, nb, pb] = s.a === ta && s.b === tb ? [ta, s.sa, tb, s.sb]
@@ -2431,7 +2437,7 @@ function liveBracketsHtml(bk, fileLinks) {
       ? gameLine(r.sum, r.file) + unfinishedNote(r.sum)
       // the room's own round (its bracket's): live score while it reads it
       : r.game ? plannedHtml(r.b.id, r.rr, [slotLabel(r.game.a), slotLabel(r.game.b)])
-      : '<span class="muted">No game this round</span>';
+      : plannedHtml(r.b.id, r.rr, ['', '']);
     const acts = r.file
       ? fileLinks(r.file) + (r.file.kind === 'combined' && r.sum ? ` <button class="linkbtn" data-editfile="${r.file.id}">Edit</button>` : '')
       : r.game ? `<button class="linkbtn" data-addfor="${r.b.id}:${r.rr}">Upload</button>` : '';
@@ -2787,7 +2793,7 @@ function renderLive(a, t, buckets, rounds, files, settings, missing) {
             <span class="lroom">${esc(r.b.room_name)}</span>
             <span class="lgame">${r.sum
               ? gameLine(r.sum, r.file) + unfinishedNote(r.sum)
-              : r.bye ? '<span class="muted">No game this round</span>'
+              : r.bye ? plannedHtml(r.b.id, t.current_round, ['', ''])
               : r.planned ? plannedHtml(r.b.id, t.current_round, r.planned)
               : '<span class="muted">No game yet</span>'}
               ${r.openProt ? `<button class="linkbtn warntext" data-goto="protdrawer">protest</button>` : ''}
