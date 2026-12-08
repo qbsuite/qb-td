@@ -273,6 +273,7 @@
     "/js/buzzview.js",
     "/js/deciders.js",
     "/js/demo.js",
+    "/js/feedback.js",
     "/js/formatui.js",
     "/js/icons.js",
     "/js/limit.js",
@@ -443,6 +444,8 @@
     "/engine/yft.js",
     "/js/api.js",
     "/js/buzzer_client.js",
+    "/js/buzzer_demo.js",
+    "/js/buzzer_pub.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
     "/js/demo.js",
@@ -738,6 +741,7 @@
     "/js/buzzview.js",
     "/js/deciders.js",
     "/js/demo.js",
+    "/js/feedback.js",
     "/js/formatui.js",
     "/js/icons.js",
     "/js/limit.js",
@@ -912,6 +916,8 @@
     "/engine/yft.js",
     "/js/api.js",
     "/js/buzzer_client.js",
+    "/js/buzzer_demo.js",
+    "/js/buzzer_pub.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
     "/js/demo.js",
@@ -928,7 +934,7 @@
    "foreign": []
   },
   "archive delta-burke-2026": {
-   "header": "Delta Burke 2026",
+   "header": "qb-td\n/\nDelta Burke 2026",
    "tabs": {
     "schedule": {
      "first": {
@@ -1033,6 +1039,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1045,7 +1052,7 @@
    "foreign": []
   },
   "archive clopen-uchicago": {
-   "header": "CLOPEN @ UChicago",
+   "header": "qb-td\n/\nCLOPEN @ UChicago",
    "tabs": {
     "schedule": {
      "first": {
@@ -1150,6 +1157,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1162,7 +1170,7 @@
    "foreign": []
   },
   "archive lancelot-ii": {
-   "header": "LANCELOT II",
+   "header": "qb-td\n/\nLANCELOT II",
    "tabs": {
     "schedule": {
      "first": {
@@ -1267,6 +1275,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1279,7 +1288,7 @@
    "foreign": []
   },
   "archive 2026-to-online": {
-   "header": "2026 TO Online",
+   "header": "qb-td\n/\n2026 TO Online",
    "tabs": {
     "schedule": {
      "first": {
@@ -1379,9 +1388,9 @@
     "/js/api.js",
     "/js/archive.js",
     "/js/buzzer_client.js",
-    "/js/buzzer_pub.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1394,7 +1403,7 @@
    "foreign": []
   },
   "archive 2026-acf-winter-uc-berkeley": {
-   "header": "2026 ACF Winter @ UC Berkeley",
+   "header": "qb-td\n/\n2026 ACF Winter @ UC Berkeley",
    "tabs": {
     "schedule": {
      "first": {
@@ -1496,6 +1505,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1508,7 +1518,7 @@
    "foreign": []
   },
   "archive terrapin-open-stanford": {
-   "header": "Terrapin Open @ Stanford",
+   "header": "qb-td\n/\nTerrapin Open @ Stanford",
    "tabs": {
     "schedule": {
      "first": {
@@ -1610,6 +1620,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1622,7 +1633,7 @@
    "foreign": []
   },
   "archive 2026-penn-bowl-queens": {
-   "header": "2026 Penn Bowl @ Queen's",
+   "header": "qb-td\n/\n2026 Penn Bowl @ Queen's",
    "tabs": {
     "schedule": {
      "first": {
@@ -1727,6 +1738,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1739,7 +1751,7 @@
    "foreign": []
   },
   "archive 2026-korrayshelton": {
-   "header": "2026 KS Tournament",
+   "header": "qb-td\n/\n2026 KS Tournament",
    "tabs": {
     "schedule": {
      "first": {
@@ -1818,6 +1830,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1830,7 +1843,7 @@
    "foreign": []
   },
   "archive 2026-penn-bowl-at-stanford": {
-   "header": "2026 Penn Bowl at Stanford",
+   "header": "qb-td\n/\n2026 Penn Bowl at Stanford",
    "tabs": {
     "schedule": {
      "first": {
@@ -1935,6 +1948,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -1947,7 +1961,7 @@
    "foreign": []
   },
   "archive socal-penn-bowl": {
-   "header": "SoCal Penn Bowl",
+   "header": "qb-td\n/\nSoCal Penn Bowl",
    "tabs": {
     "schedule": {
      "first": {
@@ -2052,6 +2066,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -2064,7 +2079,7 @@
    "foreign": []
   },
   "archive acf-fall-uiuc": {
-   "header": "ACF Fall @ UIUC",
+   "header": "qb-td\n/\nACF Fall @ UIUC",
    "tabs": {
     "schedule": {
      "first": {
@@ -2078,12 +2093,12 @@
     },
     "stats": {
      "first": {
-      "sha256": "fcfce951419da1f2db8bbbdf",
-      "chars": 3810386
+      "sha256": "705d9cf7fb76c74ba4f04e98",
+      "chars": 3810404
      },
      "layout=classic": {
-      "sha256": "fcfce951419da1f2db8bbbdf",
-      "chars": 3810386
+      "sha256": "705d9cf7fb76c74ba4f04e98",
+      "chars": 3810404
      },
      "layout=new": {
       "sha256": "5bfa654df528752423a1cb56",
@@ -2098,8 +2113,8 @@
       "chars": 44468
      },
      "new/games": {
-      "sha256": "8457031b19c36a43ea0f9472",
-      "chars": 1514983
+      "sha256": "98ca587e348c4bcfe4cef0c8",
+      "chars": 1515001
      },
      "new/teams": {
       "sha256": "5ae9c944d917eee642868f65",
@@ -2258,6 +2273,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -2270,7 +2286,7 @@
    "foreign": []
   },
   "archive sf2026": {
-   "header": "SF Fall 2026",
+   "header": "qb-td\n/\nSF Fall 2026",
    "tabs": {
     "schedule": {
      "first": {
@@ -2372,6 +2388,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -2384,7 +2401,7 @@
    "foreign": []
   },
   "archive 2026terrapinopenatusc": {
-   "header": "2026 Terrapin Open at USC",
+   "header": "qb-td\n/\n2026 Terrapin Open at USC",
    "tabs": {
     "schedule": {
      "first": {
@@ -2486,6 +2503,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -2498,7 +2516,7 @@
    "foreign": []
   },
   "archive pbplaytest-19sep": {
-   "header": "2026 Penn Bowl Play Test",
+   "header": "qb-td\n/\n2026 Penn Bowl Play Test",
    "tabs": {
     "schedule": {
      "first": {
@@ -2603,6 +2621,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",
@@ -2615,7 +2634,7 @@
    "foreign": []
   },
   "archive ug-nats-stanford": {
-   "header": "UG Nats @ Stanford",
+   "header": "qb-td\n/\nUG Nats @ Stanford",
    "tabs": {
     "schedule": {
      "first": {
@@ -2720,6 +2739,7 @@
     "/js/buzzer_client.js",
     "/js/buzzkey.js",
     "/js/buzzview.js",
+    "/js/feedback.js",
     "/js/live_client.js",
     "/js/newstats.js",
     "/js/place.js",

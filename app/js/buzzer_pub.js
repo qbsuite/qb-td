@@ -6,6 +6,7 @@
 // (state.buzzer) and hands it the page's own data through mountBuzzer.
 import { pub } from './api.js';
 import { pickerHtml, wirePicker } from './newstats.js';
+import { demoRoom } from './buzzer_demo.js';
 import { joinRoom, beep, esc, shortNames, sound, orderHtml, soundHtml, wireSound, teamsHtml } from './buzzer_client.js';
 
 // a token lasts up to 12 hours: ask for a new one once it is 10 hours old
@@ -126,6 +127,59 @@ function schedHtml() {
   }).join('')}</table>`;
 }
 
+// The game in this player's room, as the public page hears it (pubview.js
+// liveScores): one line over the button, in the room's own team order,
+// with the cycle the room is on under it,
+// whichever teams those are. Nothing when the room has no game running,
+// the page has no live scores, or the player hid it (Settings: Score).
+const showScore = {
+  get v() { try { return localStorage.getItem('qbtdBuzzerScore') !== 'hide'; } catch (e) { return true; } },
+  set v(x) { try { if (x) localStorage.removeItem('qbtdBuzzerScore'); else localStorage.setItem('qbtdBuzzerScore', 'hide'); } catch (e) { /* private */ } },
+};
+function scoreHtml() {
+  // the demo's room keeps its own game (buzzer_demo.js); a real one's is the page's
+  const s = !showScore.v || me.room == null ? null : st.score || (page.score ? page.score(me.room) : null);
+  if (!s || !s.a || !s.b) return '';
+  const team = (name, k) => `<span class="t ${k}${name === me.team ? ' me' : ''}" title="${esc(name)}">${esc(name)}</span>`;
+  const pts = (n, k) => `<span class="n ${k}">${Number(n) || 0}</span>`;
+  // the question the room is on (the reader's cycle; past the last one in
+  // overtime, "Cycle 21 of 20"), and the bar filling to the last
+  const at = Number.isInteger(s.tu) && s.tu > 0 && Number.isInteger(s.of) && s.of > 0;
+  const bar = at ? `<span class="gbar"><i style="width:${Math.round(100 * Math.min(1, s.tu / s.of))}%"></i></span><span class="cyc">Cycle ${s.tu} of ${s.of}</span>` : '';
+  const inner = `${team(s.a, 'a')}${pts(s.sa, 'a')}<span class="sep">–</span>${pts(s.sb, 'b')}${team(s.b, 'b')}${bar}`;
+  // the demo's game has no scoresheet to open
+  return st.score ? `<div class="bzscore">${inner}</div>` : `<button class="bzscore" data-bzsheet title="Scoresheet">${inner}</button>`;
+}
+/** pubview.js calls this when its live scores change: only the score line
+    is redrawn, so a select or a press in progress is left alone. */
+export function scoresChanged() { put('score', scoreHtml()); }
+
+// The room's view is in parts, each redrawn only when what it shows
+// changed: a room event or a score then leaves an open menu, a colour
+// being picked or the room picker alone. The button is always redrawn
+// (its press animation is put back on it each time, see animate).
+const PARTS = ['top', 'score', 'well', 'down', 'order', 'tabs', 'pane'];
+function put(part, html, always = false) {
+  const el = panel.querySelector(`.bzroom > [data-part="${part}"]`);
+  if (!el || (!always && el.bzHtml === html)) return;
+  // a colour picker open in it stays open
+  if (el.contains(document.activeElement) && document.activeElement.matches('input[type="color"]')) return;
+  el.innerHTML = html;
+  el.bzHtml = html;
+}
+
+const isDemo = () => page.slug === 'demo';
+// the demo's stand-ins buzz only when asked (Room: Simulate other buzzes)
+const simulated = {
+  get v() { try { return localStorage.getItem('qbtdBuzzerDemoOthers') === '1'; } catch (e) { return false; } },
+  set v(x) { try { if (x) localStorage.setItem('qbtdBuzzerDemoOthers', '1'); else localStorage.removeItem('qbtdBuzzerDemoOthers'); } catch (e) { /* private */ } },
+};
+/** The teams the schedule has in this room for the round being played. */
+function roomTeams(id) {
+  const round = page.liveRound();
+  return page.teams().filter((t) => page.games(t.name).some((r) => !r.bye && r.round === round && r.room === id));
+}
+
 function enter() {
   if (conn) conn.close();
   conn = null;
@@ -136,22 +190,21 @@ function enter() {
     if (me.room == null) me.room = scheduledRoom(me.team);
     if (!hasBuzzer(me.room)) { const first = buzzerRooms()[0]; me.room = first ? first.id : null; }
     if (me.room != null) {
-      conn = joinRoom({
-        slug: page.slug, room: me.room, name: me.name, team: me.team,
-        token: tokenFor(gen),
-        on: (s, why) => {
-          st = s;
-          if (s.live) been = true;
-          // the presser heard it on pressing
-          if (why === 'pending' && sound.on && !pressed) beep();
-          if (why === 'clear' || (why === 'hello' && !s.buzz)) { pressed = false; if (fx && !fx.preview) fx = null; }
-          if (why === 'buzz' && pressed && navigator.vibrate) {
-            navigator.vibrate(s.buzz.name === me.name && s.buzz.team === me.team ? 200 : [40, 60, 40]);
-          }
-          if (why === 'refused') { me = {}; keep(); wrong = true; conn = null; }
-          draw();
-        },
-      });
+      const on = (s, why) => {
+        st = s;
+        if (s.live) been = true;
+        // the presser heard it on pressing
+        if (why === 'pending' && sound.on && !pressed) beep();
+        if (why === 'clear' || (why === 'hello' && !s.buzz)) { pressed = false; if (fx && !fx.preview) fx = null; }
+        if (why === 'buzz' && pressed && navigator.vibrate) {
+          navigator.vibrate(s.buzz.name === me.name && s.buzz.team === me.team ? 200 : [40, 60, 40]);
+        }
+        if (why === 'refused') { me = {}; keep(); wrong = true; conn = null; }
+        draw();
+      };
+      // the demo tournament's rooms are played in the page by stand-ins
+      conn = isDemo() ? demoRoom({ room: me.room, round: page.liveRound(), name: me.name, team: me.team, teams: roomTeams(me.room), on, others: () => simulated.v })
+        : joinRoom({ slug: page.slug, room: me.room, name: me.name, team: me.team, token: tokenFor(gen), on });
     }
   }
   draw();
@@ -194,29 +247,33 @@ function draw() {
     : tab === 'Settings' ? `<div class="bzopts">
       ${[['click', 'Click buzzes on'], ['space', 'Space buzzes on']].map(([k, text]) => `<span class="bzwhen" role="group" aria-label="${text}">${text}
         <button data-when="press" data-how="${k}" aria-pressed="${when[k].v === 'press'}">Press</button><button data-when="release" data-how="${k}" aria-pressed="${when[k].v === 'release'}">Release</button></span>`).join('')}
+      <span class="bzwhen" role="group" aria-label="Score">Score
+        <button data-score="show" aria-pressed="${showScore.v}">Show</button><button data-score="hide" aria-pressed="${!showScore.v}">Hide</button></span>
       ${soundHtml()}
       <label class="bzanim">Animation <select data-bzanim>${ANIMS.map((n) => `<option${n === anim.v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="bzanim">Button <select data-bzshape>${SHAPES.map((n) => `<option${n === shape.v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <span class="bzcolors"><label class="bzanim">Colors <select data-bzcolors>${COLORS.map(([n]) => `<option${n === colors.v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         <span class="bzdots" aria-hidden="true"><i class="d-open"></i><i class="d-mine"></i><i class="d-lock"></i></span></span>
+      ${colors.v === 'Custom' ? `<span class="bzcustom">${CUSTOM_PARTS.map(([k, n]) => `<label class="bzanim">${n} <input type="color" data-bzc="${k}" value="${custom.v[k]}"></label>`).join('')}</span>` : ''}
     </div>`
     : teamsHtml(st.players, label);
-  panel.innerHTML = `<div class="bzroom">
-    <div class="bztop">
+  if (!panel.querySelector('.bzroom')) panel.innerHTML = `<div class="bzroom">${PARTS.map((x) => `<div data-part="${x}"></div>`).join('')}</div>`;
+  // the demo's one switch, small, over the room's own top line
+  put('top', `${isDemo() ? `<label class="bzsim"><input type="checkbox" data-bzsim${simulated.v ? ' checked' : ''}> Simulate other buzzes</label>` : ''}<div class="bztop">
       <select id="bzroomsel" aria-label="Room">${buzzerRooms().map((r) => `<option value="${r.id}"${r.id === me.room ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
       <span class="bzme" title="${esc(me.name)} · ${esc(me.team)}">${esc(me.name)} · ${esc(me.team)}</span>
       <button class="linkbtn" data-leave>Leave</button>
-    </div>
-    <div class="bzwell s-${shape.v.toLowerCase()}"><button class="bzbtn${!st.live ? ' off' : look === 'mine' ? ' mine' : look === 'locked' ? ' locked' : ''}">
+    </div>`);
+  put('score', scoreHtml());
+  put('well', `<div class="bzwell s-${shape.v.toLowerCase()}"><button class="bzbtn${!st.live ? ' off' : look === 'mine' ? ' mine' : look === 'locked' ? ' locked' : ''}">
       <span>${!st.live ? (been ? 'Reconnecting' : 'Connecting') : look === 'mine' ? 'Buzzed' : look === 'locked' ? 'Locked' : 'Buzz'}</span>
       ${look || !st.live ? '' : '<kbd>Space</kbd>'}
-    </button></div>
-    ${!st.live && been ? '<div class="bzdown" role="status">Disconnected. Press to retry.</div>' : ''}
-    ${orderHtml(st.list, label)}
-    <div class="bztabs" role="tablist">${['Room', 'Schedule', 'Settings'].map((t) => `<button role="tab" data-tab="${t}" aria-selected="${tab === t}"${
-      t === 'Schedule' && elsewhere && tab !== t ? ' class="mark"' : ''}>${t}</button>`).join('')}</div>
-    <div class="bzpane" role="tabpanel">${pane}</div>
-  </div>`;
+    </button></div>`, true);
+  put('down', !st.live && been ? '<div class="bzdown" role="status">Disconnected. Press to retry.</div>' : '');
+  put('order', orderHtml(st.list, label));
+  put('tabs', `<div class="bztabs" role="tablist">${['Room', 'Schedule', 'Settings'].map((t) => `<button role="tab" data-tab="${t}" aria-selected="${tab === t}"${
+      t === 'Schedule' && elsewhere && tab !== t ? ' class="mark"' : ''}>${t}</button>`).join('')}</div>`);
+  put('pane', `<div class="bzpane" role="tabpanel">${pane}</div>`);
   animate(look);
 }
 
@@ -247,14 +304,35 @@ const shape = {
 // the button's colours: open, Buzzed, Locked. The first is the default, as
 // on buzzin.live; Orange, green, yellow is qb-td's first look and adds no
 // class. The class goes on <html> so the corner button matches.
-const COLORS = [['Green, red, grey', 'grg'], ['Orange, green, yellow', ''], ['Blue, orange, grey', 'bog']];
+const COLORS = [['Green, red, grey', 'grg'], ['Orange, green, yellow', ''], ['Blue, orange, grey', 'bog'], ['Custom', 'custom']];
+// Custom: the player's own three, starting from the default's
+const CUSTOM_PARTS = [['open', 'Buzz', '--bz'], ['mine', 'Buzzed', '--bz-mine'], ['lock', 'Locked', '--bz-lock']];
+const custom = {
+  get v() {
+    const d = { open: '#16a34a', mine: '#d0263b', lock: '#4b5170' };
+    try { const x = JSON.parse(localStorage.getItem('qbtdBuzzerCustom')) || {}; for (const k in d) if (/^#[0-9a-f]{6}$/i.test(x[k] || '')) d[k] = x[k]; } catch (e) { /* none */ }
+    return d;
+  },
+  set v(x) { try { localStorage.setItem('qbtdBuzzerCustom', JSON.stringify(x)); } catch (e) { /* private */ } },
+};
+// the words on a colour: dark on a light one, white on a dark one
+function inkOn(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#1a1a1a' : '#fff';
+}
 const colors = {
   get v() { try { const n = localStorage.getItem('qbtdBuzzerColors'); return COLORS.some(([x]) => x === n) ? n : COLORS[0][0]; } catch (e) { return COLORS[0][0]; } },
   set v(x) { try { localStorage.setItem('qbtdBuzzerColors', x); } catch (e) { /* private */ } },
 };
 function paint() {
   const on = COLORS.find(([n]) => n === colors.v)[1];
-  for (const [, k] of COLORS) if (k) document.documentElement.classList.toggle('bzc-' + k, k === on);
+  const root = document.documentElement;
+  for (const [, k] of COLORS) if (k) root.classList.toggle('bzc-' + k, k === on);
+  const c = custom.v;
+  for (const [k, , v] of CUSTOM_PARTS) {
+    if (on === 'custom') { root.style.setProperty(v, c[k]); root.style.setProperty(v + '-fg', inkOn(c[k])); }
+    else { root.style.removeProperty(v); root.style.removeProperty(v + '-fg'); }
+  }
 }
 let wasLook = '', rose = 0; // when the button last came back up
 const anim = {
@@ -305,6 +383,9 @@ function wirePanel() {
     if (!t) return;
     if (t.dataset.leave != null) { me = { pw: me.pw, tk: me.tk, rooms: me.rooms, at: me.at, region: me.region }; keep(); enter(); }
     else if (t.dataset.when) { when[t.dataset.how].v = t.dataset.when; draw(); }
+    else if (t.dataset.score) { showScore.v = t.dataset.score === 'show'; draw(); }
+    // the score line opens the game's live scoresheet, as on the public page
+    else if (t.dataset.bzsheet != null && page.openSheet) page.openSheet(me.room, t);
     else if (t.dataset.tab) { tab = t.dataset.tab; draw(); }
     // release: the click. press: only a keyboard's click (Enter on the button)
     else if (t.classList.contains('bzbtn') && (when.click.v === 'release' || e.detail === 0)) press(e.detail ? { x: e.clientX, y: e.clientY } : null);
@@ -313,7 +394,15 @@ function wirePanel() {
   panel.addEventListener('pointerdown', (e) => {
     if (when.click.v === 'press' && e.button === 0 && e.target.closest('.bzbtn')) press({ x: e.clientX, y: e.clientY });
   });
+  // a colour being picked shows on the button as it moves
+  panel.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-bzc]')) return;
+    custom.v = { ...custom.v, [e.target.dataset.bzc]: e.target.value };
+    paint();
+  });
   panel.addEventListener('change', (e) => {
+    if (e.target.matches('[data-bzc]')) return; // the input event's
+    if (e.target.matches('[data-bzsim]')) { simulated.v = e.target.checked; if (conn && conn.simulate) conn.simulate(); draw(); return; }
     if (e.target.matches('[data-bzsound]')) return; // wireSound's
     // choosing an animation shows it on the button
     if (e.target.matches('[data-bzanim]')) { anim.v = e.target.value; fx = { name: anim.v, at: Date.now(), x: null, y: null, preview: true }; draw(); return; }
@@ -348,6 +437,9 @@ function wirePanel() {
  *                 {res: 'W'|'L'|'T'|'', us, them, forfeit}
  *   liveRound()   the round being played
  *   region()      where the tournament's rooms are made (state.bzg)
+ *   score(room)   the room's game being read, {a, b, sa, sb, tu, of, ...},
+ *                 from the page's live scores; null when there is none
+ *   openSheet(room, el)  opens that game's live scoresheet over the page
  * The first call builds the button and joins the remembered room; a later
  * one only redraws from the new data, and leaves a live connection alone.
  */
@@ -375,12 +467,21 @@ function moved() {
   return true;
 }
 
+// The demo's rooms need no password, and every room has a buzzer (its
+// schedule may arrive after the first call).
+function demoPass() {
+  if (isDemo()) Object.assign(me, { pw: 'demo', tk: 'demo', at: Date.now(), region: 'enam', rooms: page.rooms().map((r) => r.id).filter((id) => id != null) });
+}
+
 export function mountBuzzer(p) {
   page = p;
   short = shortNames(p.teams().flatMap((t) => t.players));
   if (!fab) {
-    KEY = 'qbtdBuzzer:' + p.slug;
+    // the demo's own slot: its room link's secret is also "demo", and the
+    // reader keeps its buzzer under qbtdBuzzer:<secret> (buzzer_read.js)
+    KEY = p.slug === 'demo' ? 'qbtdBuzzerDemo' : 'qbtdBuzzer:' + p.slug;
     try { me = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { me = {}; }
+    demoPass();
     wirePanel();
     paint();
     outdated();
@@ -395,6 +496,8 @@ export function mountBuzzer(p) {
     sheet.append(panel);
     document.body.append(fab, sheet);
     fab.onclick = () => { sheet.hidden = false; };
+    // a link with ?buzzer opens on the buzzer (the Tutorials page's demo link)
+    if (new URLSearchParams(location.search).has('buzzer') && p.on()) sheet.hidden = false;
     sheet.querySelector('.bzclose').onclick = () => { sheet.hidden = true; };
     fab.hidden = !p.on();
     moved();
@@ -403,6 +506,7 @@ export function mountBuzzer(p) {
   }
   // the tournament has no buzzer rooms: the public page is as it is without one
   fab.hidden = !p.on();
+  demoPass();
   if (outdated() || moved()) { enter(); return; }
   // a name being looked for is left alone
   if (panel.querySelector('.pickpanel:not([hidden])')) return;

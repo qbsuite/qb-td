@@ -1,0 +1,111 @@
+// buzzer_demo.js — the demo tournament's buzzer room, entirely in the
+// browser (no Worker, no socket): buzzer_pub.js joins this instead of
+// buzzer_client.js joinRoom when the page is the demo's (?t=demo). It
+// answers the same way a real room does ({live, players, buzz, list,
+// pending}, and the same whys: hello, pending, buzz, more, clear), so
+// the player's sheet runs unchanged, and adds the game's running score
+// (state.score, the shape a live room's score frame has).
+//
+// The other players in the room are stand-ins. A moderator stand-in reads
+// 20 cycles. The stand-ins only buzz while the player has "Simulate other
+// buzzes" ticked (others()): then on each cycle one of them may buzz a few
+// seconds in, and the player can beat them to it. A buzz is judged after a moment (right
+// most of the time, with a bonus), the buzzers are cleared and the next
+// cycle begins; a miss reopens the cycle once for the other team. After
+// the last cycle a new game starts from 0–0.
+
+const OF = 20;
+// tests/ui_buzzer_demo.mjs runs the room faster (localStorage qbtdBuzzerDemoSpeed)
+const SPEED = (() => { try { const x = Number(localStorage.getItem('qbtdBuzzerDemoSpeed')); return x > 0 ? x : 1; } catch (e) { return 1; } })();
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+
+/**
+ * teams: [{name, players: [name]}], the two teams of the room's game (the
+ * player's own may be one of them). others(): whether the stand-ins buzz.
+ * Returns { buzz, clear, retry, close } as joinRoom does, and simulate(),
+ * to say others() changed.
+ */
+export function demoRoom({ room, round, name, team, teams, on, others: simulate = () => false }) {
+  const others = teams.flatMap((t) => t.players.filter((p) => !(p === name && t.name === team)).map((p) => ({ name: p, team: t.name, rtt: Math.round(rand(18, 95)) })));
+  const state = {
+    live: true,
+    players: [...others, { name, team }],
+    buzz: null, list: [], pending: false,
+    score: teams.length === 2 ? { room, round, a: teams[0].name, b: teams[1].name, sa: 0, sb: 0, tu: 1, of: OF } : null,
+  };
+  let closed = false;
+  let timers = [];
+  let missed = null; // the team that missed this cycle's tossup, once
+  const later = (ms, fn) => { const t = setTimeout(() => { timers = timers.filter((x) => x !== t); if (!closed) fn(); }, ms / SPEED); timers.push(t); };
+  const stop = () => { timers.forEach(clearTimeout); timers = []; };
+  const tell = (why) => { if (!closed) on({ ...state, players: [...state.players], list: [...state.list], score: state.score && { ...state.score } }, why); };
+
+  // someone presses: the first locks the room at once and is named a
+  // moment later; anyone after joins the order behind
+  function press(who) {
+    if (state.list.some((x) => x.name === who.name && x.team === who.team)) return;
+    state.list.push(who);
+    if (state.list.length > 1) { if (state.buzz) tell('more'); return; }
+    stop();
+    state.pending = true;
+    tell('pending');
+    later(70, () => {
+      state.pending = false;
+      state.buzz = { name: who.name, team: who.team };
+      tell('buzz');
+      later(rand(1800, 2800), () => judge(who));
+    });
+  }
+  // the moderator stand-in rules, then clears
+  function judge(who) {
+    const s = state.score;
+    // the team that missed buzzed again: not theirs to answer, next question
+    if (missed && who.team === missed) { clear(); next(); return; }
+    const right = Math.random() < 0.72;
+    if (s) {
+      const k = s && who.team === s.a ? 'sa' : 'sb';
+      s[k] += right ? 10 + pick([0, 10, 10, 20, 20, 30]) : (s.tu <= OF && !missed ? -5 : 0);
+    }
+    clear();
+    if (right || missed) { next(); return; }
+    missed = who.team;
+    tell('score');
+    open(true);
+  }
+  function clear() {
+    state.buzz = null; state.list = []; state.pending = false;
+    tell('clear');
+  }
+  // a cycle opens: maybe one of the stand-ins buzzes a few seconds in
+  function open(rebound = false) {
+    const can = simulate() ? others.filter((p) => !missed || p.team !== missed) : [];
+    if (can.length && Math.random() < (rebound ? 0.45 : 0.8)) {
+      const who = pick(can);
+      later(rebound ? rand(1500, 4500) : rand(3500, 10000), () => press(who));
+    }
+    // nobody buzzes: the tossup goes dead and the next one is read
+    later(rebound ? 6000 : 12000, () => { if (!state.buzz && !state.pending) next(); });
+  }
+  function next() {
+    stop();
+    missed = null;
+    const s = state.score;
+    if (s) {
+      if (s.tu >= OF && s.sa !== s.sb) { later(4000, () => { s.sa = 0; s.sb = 0; s.tu = 1; tell('score'); open(); }); tell('score'); return; }
+      s.tu++;
+      tell('score');
+    }
+    later(900, () => open());
+  }
+
+  setTimeout(() => { if (!closed) { tell('live'); tell('hello'); open(); } }, 150);
+  return {
+    buzz: () => { if (!state.list.some((x) => x.name === name && x.team === team)) later(35, () => press({ name, team })); },
+    clear,
+    // the stand-ins were just let in (or kept out): this cycle starts over
+    simulate: () => { if (!state.buzz && !state.pending && !state.list.length) { stop(); open(); } },
+    retry: () => {},
+    close: () => { closed = true; stop(); },
+  };
+}

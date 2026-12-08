@@ -572,8 +572,13 @@ function mountBuzzer() {
     rooms: () => (schedule ? schedule.rooms.map((r) => ({ id: r.bucket ?? null, name: r.name })) : []),
     games: teamGames,
     liveRound,
+    score: (room) => liveScores.get(room) || null,
+    openSheet: openLive,
   })).catch(() => { buzzerPub = null; }); // the page works without it; the next load tries again
 }
+
+// the buzzer's score line follows the live scores
+const buzzerScores = () => { if (buzzerPub) buzzerPub.then((m) => m.scoresChanged()).catch(() => {}); };
 
 // The round on the floor (worker.js liveRound): rooms may already have
 // the next one, but it's live here once a room starts it. Older states
@@ -1973,6 +1978,7 @@ function onLive(why, scores, msg) {
     liveScores = scores;
     if (tab === 'schedule') renderSchedOut();
     if (liveOpen) drawLive();
+    buzzerScores();
     return;
   }
   if (why === 'pub') pubLoad(msg && msg.at);
@@ -1981,7 +1987,7 @@ function onLive(why, scores, msg) {
     livePoll = setInterval(() => { if (document.visibilityState === 'visible') autoLoad(); }, LIVE_POLL_MS);
   }
   if ((why === 'live' || why === 'back' || why === 'over') && livePoll) { clearInterval(livePoll); livePoll = null; }
-  if (why === 'over') { liveScores = new Map(); if (tab === 'schedule') renderSchedOut(); }
+  if (why === 'over') { liveScores = new Map(); if (tab === 'schedule') renderSchedOut(); buzzerScores(); }
 }
 // A game's scoresheet by team (scoresheet.js liveRows: no players, no
 // categories), over the page. A game in play fills in as the room moves

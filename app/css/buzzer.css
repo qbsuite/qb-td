@@ -309,7 +309,9 @@ body.bz-held #modaq [class*="tossupContainer"] { outline: 5px solid var(--bz); o
 .bzr .bzdown button { padding: 2px 10px; background: #fff; color: var(--bad); border: none; border-radius: 6px; font-weight: 600; }
 
 /* the two ways of buzzing, each with its own Press or Release, one under the other */
-.bzpane .bzwhen { width: 100%; justify-content: space-between; }
+.bzpane .bzwhen { width: 100%; justify-content: flex-start; }
+/* the choice's two halves stay joined, at the row's end */
+.bzpane .bzwhen button:first-of-type { margin-left: auto; }
 
 /* teams two to a row: a third team and any after it start a new row, so no column is
    narrower than half the width; a team alone in the room takes the whole of it */
@@ -363,7 +365,7 @@ body.bz-held #modaq [class*="tossupContainer"] { outline: 5px solid var(--bz); o
 html.bzc-grg { --bz: #16a34a; --bz-fg: #fff; --bz-mine: #d0263b; --bz-mine-fg: #fff; --bz-lock: #4b5170; --bz-lock-fg: #fff; }
 html.bzc-bog { --bz: #2563eb; --bz-fg: #fff; --bz-mine: #e8590c; --bz-mine-fg: #fff; --bz-lock: #4b5170; --bz-lock-fg: #fff; }
 /* who has the buzz, at the top of the order: in the Buzzed colour */
-html.bzc-grg .bzroom .bzorder li:first-child, html.bzc-bog .bzroom .bzorder li:first-child { background: color-mix(in srgb, var(--bz-mine) 22%, var(--bg)); color: var(--fg); }
+html.bzc-grg .bzroom .bzorder li:first-child, html.bzc-bog .bzroom .bzorder li:first-child, html.bzc-custom .bzroom .bzorder li:first-child { background: color-mix(in srgb, var(--bz-mine) 22%, var(--bg)); color: var(--fg); }
 /* the three colours beside the list */
 .bzdots { display: inline-flex; gap: 4px; }
 .bzdots i { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
@@ -371,3 +373,29 @@ html.bzc-grg .bzroom .bzorder li:first-child, html.bzc-bog .bzroom .bzorder li:f
 .bzdots .d-open { background: var(--bz); }
 .bzdots .d-mine { background: var(--bz-mine, var(--ok)); }
 .bzdots .d-lock { background: var(--bz-lock); }
+
+/* the game in the player's room, over the button: the public page's live
+   look (pub.css .gl.live), teams in the room's order, the player's own bold */
+/* the room's view is in parts (buzzer_pub.js put), each laid out as if not wrapped */
+.bzroom > [data-part] { display: contents; }
+div.bzscore { cursor: default; }
+.bzscore { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr); align-items: baseline; gap: 0 8px; width: 100%; padding: 6px 0 0; border: 0; background: none; color: var(--fg); font: inherit; cursor: pointer; }
+.bzscore .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+.bzscore .t.a { text-align: right; }
+.bzscore .t.b { text-align: left; }
+.bzscore .t.me { font-weight: 600; }
+.bzscore .n { font-size: 22px; font-weight: 700; color: var(--act); font-variant-numeric: tabular-nums; }
+.bzscore .n.a::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--act); vertical-align: 4px; }
+.bzscore .sep { color: var(--muted); }
+.bzscore .gbar { grid-column: 1 / -1; height: 3px; margin-top: 6px; }
+.bzscore .cyc { grid-column: 1 / -1; text-align: center; margin-top: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bzscore:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: 4px; }
+/* its scoresheet opens over the buzzer */
+.bzsheet ~ #livesheet { z-index: 1001; }
+
+/* Colors: Custom, a colour for each of the three looks (buzzer_pub.js paint
+   sets --bz, --bz-mine and --bz-lock, with a readable ink for each) */
+.bzcustom { display: flex; flex-wrap: wrap; gap: 8px 16px; width: 100%; }
+.bzcustom input[type="color"] { width: 34px; height: 24px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+.bzsim { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -12px; color: var(--muted); font-size: 12px; cursor: pointer; }
+.bzsim input { margin: 0; }

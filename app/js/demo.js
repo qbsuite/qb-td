@@ -76,6 +76,7 @@ export function reset() {
   local.removeItem(ROUND_KEY);
   local.removeItem(RULINGS_KEY);
   local.removeItem(LIVE_KEY);
+  local.removeItem('qbtdBuzzerDemo'); // who the visitor is on the demo's buzzer (buzzer_pub.js)
   const stale = [];
   for (let i = 0; i < local.length; i++) {
     const k = local.key(i);
@@ -246,6 +247,8 @@ function pubState() {
     buzz_done: packetRounds().filter(roundDone),
     packet_rounds: packetRounds(),
     cats: 1,
+    // every room has a buzzer, played in the page (buzzer_demo.js)
+    buzzer: 1,
     version: (last ? last.id : 0) + ':' + entries.length,
     files: entries.map(({ qbj, ...f }) => f),
   };
