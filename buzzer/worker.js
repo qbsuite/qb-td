@@ -109,6 +109,15 @@ export default {
 
 const STALE_MS = 90000; // heartbeats come every 5 s; a background tab may slow to one a minute
 
+// Team and player names as long as qb-td allows them (worker.js MAX_NAME):
+// pages find a game's live score, and the reader the buzzing player's row
+// in MODAQ's menu, by the exact name, so a shorter cut loses both for a
+// long team name ("Thomas Jefferson High School for Science and Technology
+// (Alexandria, VA) A" is 79). Attachments that would pass their 2 KB are
+// trimmed where they are saved (BuzzRoom.save, LiveRoom's sheet fallback).
+const NAME_MAX = 120;
+const nameMax = (v) => (typeof v === 'string' ? v.slice(0, NAME_MAX) : '');
+
 export class BuzzRoom {
   constructor(ctx) {
     this.ctx = ctx;
@@ -209,8 +218,8 @@ export class BuzzRoom {
   async join(request, q) {
     const role = request.headers.get('x-buzz-role') === 'reader' ? 'reader' : 'player';
     await this.closeAt(Number(request.headers.get('x-buzz-closes')));
-    const name = (q.get('name') || '').slice(0, 60);
-    const team = (q.get('team') || '').slice(0, 60);
+    const name = nameMax(q.get('name'));
+    const team = nameMax(q.get('team'));
     if (role === 'player' && !name) return new Response('name needed', { status: 400 });
     // the same player again (a reload, a second tab): the newer one stays
     if (role === 'player') {
@@ -433,7 +442,6 @@ function liveRowsOf(sh) {
   }
   return out;
 }
-const name60 = (v) => (typeof v === 'string' ? v.slice(0, 60) : '');
 
 export class LiveRoom {
   constructor(ctx, env) {
@@ -536,7 +544,7 @@ export class LiveRoom {
     try { m = JSON.parse(raw); } catch (e) { return; }
     if (m.t === 'done') { this.endScore(a.room, int(m.round, 1, 999)); return; }
     if (m.t !== 'score') return;
-    const score = { round: int(m.round, 1, 999), a: name60(m.a), b: name60(m.b), sa: int(m.sa, -9999, 99999), sb: int(m.sb, -9999, 99999), tu: int(m.tu, 0, 999), of: int(m.of, 0, 999) };
+    const score = { round: int(m.round, 1, 999), a: nameMax(m.a), b: nameMax(m.b), sa: int(m.sa, -9999, 99999), sb: int(m.sb, -9999, 99999), tu: int(m.tu, 0, 999), of: int(m.of, 0, 999) };
     if (!score.round || score.sa === null || score.sb === null) return;
     const sh = liveRowsOf(m.sh);
     a.score = sh ? { ...score, sh } : score;

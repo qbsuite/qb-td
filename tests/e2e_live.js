@@ -64,6 +64,13 @@ scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa:
 const seen = await viewer.wait((m) => m.t === 'score');
 ok('a score reaches the viewer, with its room', seen && seen.room === rooms[0].id && seen.sa === 30 && seen.sb === 10 && seen.tu === 3, seen);
 ok('and the hub', !!(await hub.wait((m) => m.t === 'score')));
+// a team name as long as qb-td allows (MAX_NAME 120) comes through whole: the
+// public page finds the game's live score by its exact names
+viewer.got.length = 0;
+const longName = 'Thomas Jefferson High School for Science and Technology (Alexandria, VA) A'.padEnd(120, ' B');
+scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: longName, b: 'Beta', sa: 40, sb: 10, tu: 4, of: 20 }));
+const long = await viewer.wait((m) => m.t === 'score' && m.sa === 40);
+ok('a 120-character team name reaches the viewer whole', long && long.a === longName && long.b === 'Beta', long && long.a.length);
 scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 30, sb: 10, question: 'never sent on' }));
 const extra = await viewer.wait((m) => m.t === 'score' && 'question' in m, 600);
 ok('the room passes on only teams and points', !extra);
@@ -120,6 +127,28 @@ const other = join('e2elive-other', vw.token);
 ok('a token for another tournament is refused', await other.ready.then(() => false, () => true));
 const asBuzzer = new WebSocket(`${BUZZ}/t/${slug}/r/${rooms[0].id}/ws?token=${encodeURIComponent(td.token)}`);
 ok('a live token opens no buzzer room', await new Promise((res) => { asBuzzer.onopen = () => res(false); asBuzzer.onerror = asBuzzer.onclose = () => res(true); }));
+
+// a buzzer room keeps a long team name whole too: the reader opens the
+// buzzing player's row in MODAQ's menu under that team's exact name
+r = await call(A);
+const st0 = JSON.parse(r.body.tournament.settings || '{}');
+r = await call(A, { method: 'POST', json: { settings: { ...st0, buzzer: { online: true, rooms: [], pw: 'e2e-buzz' } } } });
+r = await call('/pub/' + slug + '/buzzer', { method: 'POST', json: { pw: 'e2e-buzz' } });
+const ptk = r.body && r.body.token;
+ok('a player gets a buzzer token with the password', !!ptk, r.status);
+const bzq = (name, team) => `${BUZZ}/t/${slug}/r/${rooms[0].id}/ws?` + new URLSearchParams({ name, team, token: ptk });
+const longPlayer = 'Maximiliana '.padEnd(120, 'x');
+const p1 = new WebSocket(bzq(longPlayer, longName));
+const p2 = new WebSocket(bzq('Short Name', 'Beta'));
+const heard = [];
+p2.onmessage = (e) => { if (e.data !== 'hb') heard.push(JSON.parse(e.data)); };
+await Promise.all([p1, p2].map((w) => new Promise((res, rej) => { w.onopen = res; w.onerror = rej; })));
+await sleep(300);
+p1.send(JSON.stringify({ t: 'buzz' }));
+let bz = null;
+for (let i = 0; i < 120 && !bz; i++) { bz = heard.find((m) => m.t === 'buzz'); if (!bz) await sleep(25); }
+ok('a buzz names the 120-character player and team whole', bz && bz.name === longPlayer && bz.team === longName, bz && [bz.name.length, bz.team.length]);
+p1.close(); p2.close();
 
 // the day's cap: this run's viewers so far are viewer, late and after
 let refused = 0; let n = 3;
