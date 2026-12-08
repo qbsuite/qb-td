@@ -29,6 +29,7 @@ import {
   resolveGameFormat, metaKey, gameKey, parseMeta, storeIntact, gameMetas,
   staleGameKeys, roundRows, normalizeTbPool, tbPanelRows,
   tbRecordAdd, tbAddedIds, tbProtests, PREFS_KEY, parsePrefs, storeWithPrefs,
+  savedGames, roundMark, tbResume,
 } from './read_core.js';
 import { gameProgress, exportStatus, textHash } from './read_core.js';
 import { tbBridge } from './tb_bridge.js';
@@ -324,7 +325,8 @@ function mountMODAQ(id, meta, isNew) {
       // regulation question is finished: its live score ends, and later
       // changes wait for an export (watchUnsaved)
       const sent = gameExport(meta);
-      if (sent !== null) meta.upHash = textHash(sent);
+      if (sent !== null) { meta.upHash = textHash(sent); meta.clean = true; }
+      if (out && Number.isInteger(out.id)) meta.upId = out.id;
       if (!(progress && progress.at < progress.of)) {
         meta.fin = true;
         showEndCue(false);
@@ -410,12 +412,16 @@ function watchUnsaved(id, meta) {
     const text = gameExport(meta);
     if (text === null || !app) return;
     const h = textHash(text);
+    // a correction, or a game continued from its upload: as it opened is
+    // what the stats have
+    if (!meta.upHash && (meta.fin || meta.fromUp)) { meta.upHash = h; saveMeta(id, meta); }
+    // whether the stats have it as it stands, for the room page's list
+    if (meta.clean !== (h === meta.upHash)) { meta.clean = h === meta.upHash; saveMeta(id, meta); }
     if (!meta.fin) {
       strip.hidden = true;
       exportOwed = (meta.reached || 0) >= app.game.playableCycles.length && h !== meta.upHash;
       return;
     }
-    if (!meta.upHash) { meta.upHash = h; saveMeta(id, meta); }
     strip.hidden = h === meta.upHash;
     exportOwed = !strip.hidden;
   };
@@ -467,6 +473,16 @@ function watchScore(id, meta) {
     scorer.score({ round: meta.round, a: meta.a, b: meta.b, sa: score[ia], sb: score[1 - ia], tu: n, of, ...(sh ? { sh } : {}) });
   };
   tbBridge.onScore = (x) => {
+    // the score and the question reached, kept with the game for the room
+    // page's list of saved games (renderSaved), in the game's a/b order
+    if (Array.isArray(x.score) && x.score.length >= 2) {
+      const ib = Array.isArray(x.names) && x.names[1] === meta.a ? 1 : 0;
+      const sc = [x.score[ib], x.score[1 - ib]];
+      if (String(meta.sc) !== String(sc) || meta.at !== x.n || meta.of !== x.of) {
+        meta.sc = sc; meta.at = x.n; meta.of = x.of;
+        saveMeta(id, meta);
+      }
+    }
     if (meta.fin || testKey) return;
     // on the last question (MODAQ's Next reads Export…), and until the
     // game is exported, the reader says to export it
@@ -629,6 +645,7 @@ function roundOfTeams(a, b, round) {
 }
 function goToRound(n) {
   selectedRound = n;
+  startingNew = false;
   renderRounds();
   applySchedDefault();
 }
@@ -648,6 +665,81 @@ function renderRoundWarn() {
   if (go) go.onclick = () => goToRound(first.round);
 }
 
+// The selected round's saved games, each with Continue: this device's
+// (newest first), then the room's upload unless a game here is that upload
+// unchanged (read_core savedGames). While there are any they stand in for
+// the team pick; Start a new game brings it back, Back returns.
+let startingNew = false;
+function renderSaved() {
+  const rows = savedGames(deviceMetas(), state.games, selectedRound, { uploads: !testKey });
+  const show = rows.length > 0 && !startingNew;
+  $('savedgames').hidden = !show;
+  $('starters').hidden = show;
+  $('start').hidden = show;
+  $('backsaved').hidden = !(rows.length && startingNew);
+  if (show) {
+    $('teampickers').hidden = true;
+    $('changeteams').hidden = true;
+    $('useschedteams').hidden = true;
+  }
+  if (!show) { $('savedgames').innerHTML = ''; return; }
+  // the score in the matchup's order when it is these two teams; any
+  // other game says whose score it is
+  const shown = locked && schedGame ? [schedGame.a, schedGame.b] : null;
+  const scoreHtml = (r) => {
+    if (!r.score) return '';
+    const same = shown && [...r.teams].sort().join('\n') === [...shown].sort().join('\n');
+    const [x, y] = same && r.teams[0] !== shown[0] ? [r.score[1], r.score[0]] : r.score;
+    const pts = `<b>${esc(String(x))}</b> <span class="muted">\u2013</span> <b>${esc(String(y))}</b>`;
+    return same ? pts : `${esc(r.teams[0])} ${pts} ${esc(r.teams[1])}`;
+  };
+  const many = rows.filter((r) => r.src === 'device').length > 1;
+  const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('savedgames').innerHTML = `<div class="saved">${rows.map((r, i) => `<div class="srow">
+      <span class="src">${r.src === 'device' ? 'This laptop' : 'Uploaded'}${many && r.src === 'device' ? ` <span class="muted">\u00b7 started ${esc(time(r.started))}</span>` : ''}</span>
+      <span class="sc">${scoreHtml(r)}</span>
+      <span class="muted">${r.final ? 'Final' : r.at ? `Question ${r.at}${r.of ? ' of ' + r.of : ''}` : ''}</span>
+      <span class="${r.src === 'device' && !r.clean ? 'notout' : 'muted'}">${r.src === 'device' ? (r.clean ? 'Exported' : 'Not exported') : ''}</span>
+      <span class="go"><button class="${i ? '' : 'primary'}" data-cont="${i}">Continue</button></span></div>`).join('')}</div>
+    <div class="row"><button class="linkbtn" id="startnew">Start a new game</button></div>`;
+  $('savedgames').querySelectorAll('[data-cont]').forEach((b) => {
+    b.onclick = () => continueGame(rows[Number(b.dataset.cont)], b);
+  });
+  $('startnew').onclick = () => { startingNew = true; applySchedDefault(); };
+}
+$('backsaved').onclick = () => { startingNew = false; applySchedDefault(); };
+
+// Continue: this device's game opens by its game link; the room's upload
+// is put on this device first, the way the hub's Edit in MODAQ does (its
+// game half is MODAQ's saved state), under a new game id. A finished
+// upload opens as a correction (nothing live, export when changed); one
+// uploaded partway goes on live from where it got.
+async function continueGame(r, btn) {
+  if (r.src === 'device') { location.href = gameLink(r.id); return; }
+  btn.disabled = true;
+  try {
+    say('Loading the game\u2026');
+    const root = await pub(tq(`/b/${secret}/game?id=${r.id}`));
+    const saved = root && root.game;
+    const storeText = saved && typeof saved === 'object' ? JSON.stringify(saved) : '';
+    if (!storeIntact(storeText)) throw new Error('this upload has no MODAQ game in it');
+    const gid = 'up' + Date.now().toString(36);
+    const tb = tbResume(root);
+    const info = (state.packets || []).find((p) => p.number === selectedRound);
+    localStorage.setItem(gameKey(store, gid), storeText);
+    localStorage.setItem(metaKey(store, gid), JSON.stringify({
+      a: r.teams[0], b: r.teams[1], round: selectedRound, ...(info ? { packet: info.packet_name } : {}),
+      t: state.tournament, room: state.room, started: Date.now(),
+      ...(r.final ? { fin: true } : state.rt && !testKey ? { rt: state.rt } : {}),
+      ...(r.at ? { reached: r.at, at: r.at } : {}), ...(r.of ? { of: r.of } : {}), ...(r.score ? { sc: r.score } : {}),
+      ...(tb ? { tb, tbLogged: true } : {}),
+      // the upload it came from, unchanged until a mark is made
+      upId: r.id, clean: true, fromUp: true,
+    }));
+    location.href = gameLink(gid);
+  } catch (e) { say(e.message, true); btn.disabled = false; }
+}
+
 function renderTeamPick() {
   renderRoundWarn();
   $('schedmatch').hidden = !locked;
@@ -665,6 +757,7 @@ function renderTeamPick() {
     $('mteama').parentElement.classList.toggle('long', (schedGame.a + schedGame.b).length > 44);
   }
   renderStarters();
+  renderSaved();
 }
 
 // Starters for the two picked teams: every player, the roster's first
@@ -794,20 +887,24 @@ function deviceMetas() {
 }
 
 // One small button per round (dot = the live round the TD set, outlined =
-// selected); a round with no packet is shown but can't be picked. Games
-// this device already has are listed under them, each with Continue.
+// selected, ✓ its game is in, a ring its game was played partway); a round
+// with no packet is shown but can't be picked, unless this device has a
+// game of it. A round's saved games are under the matchup (renderSaved).
 function renderRounds() {
   // a tiebreaker's place is after the round it follows, T1 before T2
   const place = (n) => { const p = (state.packets || []).find((x) => x.number === n); return p && p.tb ? (p.after || 0) + p.tb / 100 : isTbRound(n) ? 899 + n / 1000 : n; };
-  const rows = roundRows(state.packets || [], deviceMetas(), nowRound()).sort((x, y) => place(x.number) - place(y.number));
-  const games = rows.filter((r) => r.game);
-  $('roundrows').innerHTML = `<div class="rounds">${rows.map((r) => r.packet
-    ? `<a href="#" class="rnd${r.live ? ' live' : ''}${r.number === selectedRound ? ' sel' : ''}"
-        data-round="${r.number}" title="${r.live ? 'The live round' : roundLabel(r.number)}">${isTbRound(r.number) ? 'T' + (r.number - 900) : r.number}</a>`
-    : `<span class="rnd off" title="No packet for round ${r.number}">${r.number}</span>`).join('')}</div>
-    ${games.length ? `<div class="devgames">${games.map((r) => `<div>
-      <span class="muted">${roundLabel(r.number)}: ${esc(r.game.a)} vs ${esc(r.game.b)} on this device</span>
-      <a href="${esc(gameLink(r.game.id))}">Continue</a></div>`).join('')}</div>` : ''}`;
+  const metas = deviceMetas();
+  const rows = roundRows(state.packets || [], metas, nowRound()).sort((x, y) => place(x.number) - place(y.number));
+  const roomGames = testKey ? [] : state.games;
+  $('roundrows').innerHTML = `<div class="rounds">${rows.map((r) => {
+    const mark = roundMark(metas, roomGames, r.number);
+    // a round whose packet is gone stays grey, but its game here can still be continued
+    return r.packet || r.game
+      ? `<a href="#" class="rnd${r.live ? ' live' : ''}${r.number === selectedRound ? ' sel' : ''}${r.packet ? '' : ' off'}${mark ? ' ' + mark : ''}"
+        data-round="${r.number}" title="${!r.packet ? `No packet for round ${r.number}` : r.live ? 'The live round' : roundLabel(r.number)}">${isTbRound(r.number) ? 'T' + (r.number - 900) : r.number}</a>`
+      : `<span class="rnd off" title="No packet for round ${r.number}">${r.number}</span>`;
+  }).join('')}</div>`;
+  renderSaved();
   const sel = rows.find((r) => r.number === selectedRound);
   // a packet read as a half (a tiebreaker's, or a round's) says which
   const info = (state.packets || []).find((p) => p.number === selectedRound);
@@ -868,11 +965,6 @@ function showTeams() {
       schedGame.b}" are playing in the room ${state.room}. Are you sure you want to switch?`)) return;
     const noStarters = [a, b].filter((n) => !(starterSel.get(n) || new Set()).size);
     if (noStarters.length) { say('Pick at least one starter for ' + noStarters.join(' and '), true); return; }
-    const existing = deviceMetas().find((m) => m.round === round);
-    if (existing && !confirm(
-      `round ${round} already has a game on this device (${existing.a} vs ${existing.b}). start a new one?`)) {
-      return;
-    }
     $('start').disabled = true;
     try { packet = await fetchPacket(round, info.packet_name); }
     catch (e) { say(e.message, true); $('start').disabled = false; return; }

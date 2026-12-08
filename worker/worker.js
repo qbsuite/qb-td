@@ -4789,7 +4789,7 @@ async function bucketState(env, secret, url) {
   const gate = bucketGate(env, b, test);
   if (gate) return gate;
   const place = await roomPlace(env, b);
-  const [rounds, uploads, count, starts] = await Promise.all([
+  const [rounds, uploads, count, starts, games] = await Promise.all([
     env.DB.prepare(
       'SELECT number, packet_name FROM rounds WHERE tournament_id = ?1 AND number <= ?2 ORDER BY number'
     // a test reads any round's packet, not only those reached so far
@@ -4803,6 +4803,12 @@ async function bucketState(env, secret, url) {
     // the rounds this room has started a game in, on any device: the
     // reader warns before a round whose scheduled game never started
     env.DB.prepare('SELECT round FROM room_starts WHERE bucket_id = ?1 ORDER BY round').bind(b.id).all(),
+    // each round's game as it counts (the newest game file, games.js
+    // newestOf): the room page offers to continue it (GET /b/:secret/game).
+    // A test or the bye room uploads nothing, so it has none to continue.
+    test ? { results: [] } : env.DB.prepare(
+      "SELECT f.id, f.round, f.kind, f.summary FROM files f WHERE f.id IN (SELECT MAX(id) FROM files WHERE bucket_id = ?1 AND kind IN ('qbj', 'combined') AND error IS NULL GROUP BY round) ORDER BY f.round"
+    ).bind(b.id).all(),
   ]);
   let settings = {};
   try { settings = JSON.parse(b.settings) || {}; } catch (e) { /* keep {} */ }
@@ -4850,9 +4856,42 @@ async function bucketState(env, secret, url) {
     ...(buzzer ? { buzzer } : {}),
     ...(rt ? { rt } : {}),
     uploads: uploads.results,
+    games: games.results.map(roomGame).filter(Boolean),
     upload_count: count.results[0].n,
     started_rounds: starts.results.map((x) => x.round),
   });
+}
+
+// A round's game for the room page: its teams, score and how far it got
+// (matchSummary), the protests left out. Only a reader upload carries
+// MODAQ's saved game, so only it can be continued (`game`).
+function roomGame(f) {
+  let s = null;
+  try { s = JSON.parse(f.summary || 'null'); } catch (e) { s = null; }
+  if (!s || !Array.isArray(s.teams) || s.teams.length !== 2) return null;
+  return { id: f.id, round: f.round, teams: s.teams, score: s.score || [], ...(s.progress ? { progress: s.progress } : {}), game: f.kind === 'combined' };
+}
+
+// GET /b/:secret/game?id=n — one of this room's own reader uploads as it
+// was sent ({qbj, game, progress, …}), for the room page's Continue: the
+// game half is MODAQ's saved state, which the reader resumes from, as Edit
+// in MODAQ does from the hub. Only this room's files, only while it is open.
+async function bucketGame(env, secret, url) {
+  const b = await getBucketRow(env, secret);
+  const test = await testAccess(env, b, url);
+  const gate = bucketGate(env, b, test);
+  if (gate) return gate;
+  if (test) return err(env, 404, 'no such game');
+  const id = Number(url.searchParams.get('id'));
+  if (!Number.isInteger(id) || id < 1) return err(env, 400, 'bad id');
+  const { results } = await env.DB.prepare(
+    "SELECT r2_key FROM files WHERE id = ?1 AND bucket_id = ?2 AND kind = 'combined' AND error IS NULL"
+  ).bind(id, b.id).all();
+  if (!results.length) return err(env, 404, 'no such game');
+  const obj = await env.DATA.get(results[0].r2_key);
+  if (!obj) return err(env, 404, 'no such game');
+  const buf = await readBlob(obj, await blobKey(b, results[0].r2_key));
+  return new Response(buf, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders(env) } });
 }
 
 async function bucketUpload(request, url, env, secret, ctx = null) {
@@ -7790,6 +7829,7 @@ async function route(request, env, ctx, url) {
   if ((m = path.match(/^\/b\/([a-z0-9]{10,40})\/roster$/)) && method === 'GET') return bucketRoster(env, m[1], url);
   if ((m = path.match(/^\/b\/([a-z0-9]{10,40})\/schedule$/)) && method === 'GET') return bucketSchedule(env, m[1], url);
   if ((m = path.match(/^\/b\/([a-z0-9]{10,40})\/tiebreakers$/)) && method === 'GET') return bucketTiebreakers(env, m[1], url);
+  if ((m = path.match(/^\/b\/([a-z0-9]{10,40})\/game$/)) && method === 'GET') return bucketGame(env, m[1], url);
 
   // Public stats routes — publish-gated inside.
   if (path === '/pub/directory' && method === 'GET') return pubDirectory(env);

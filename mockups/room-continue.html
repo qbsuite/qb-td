@@ -1,0 +1,1253 @@
+<title>Room Page Continue</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root {
+  --bg: #fafaf8;
+  --fg: #1a1a1a;
+  --muted: #71717a;
+  --line: #e4e4e7;
+  --link: #1d4ed8;
+  --hover-bg: #f4f4f0;
+  --ok: #15803d;
+  --bad: #b91c1c;
+  --pick: #e4e4df;       /* a picked filter chip */
+  --pick-line: #c9c9c2;
+  --warn: #b4410e;      /* waiting on something: a missing game, an open protest */
+  --win-bg: #dcefe0;    /* a winning line, tinted */
+  --win-fg: #14532d;
+  --card: #f1f1ec;      /* the only filled surface: public game groups */
+  --sel: #efefea;       /* a selected row or cell */
+  --chg: #fff3d6;       /* a changed row, before it is saved */
+  --chg-line: #e9c46a;
+  /* scoresheet category tags, pastel by category */
+  --c-sci: #d6efda; --c-lit: #d9e6fb; --c-hist: #f8d9d9; --c-fa: #e7dcf8; --c-rmp: #f8e8c2; --c-oth: #e6e6e1;
+}@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) {
+    /* soft dark: charcoal rather than near-black, off-white text */
+    --bg: #232326;
+    --fg: #e4e4e7;
+    --muted: #a1a1aa;
+    --line: #36363c;
+    --link: #8fb0f5;
+    --hover-bg: #2c2c31;
+    --ok: #6fc58d;
+    --bad: #f08a8a;
+    --pick: #38383f;
+    --pick-line: #4d4d55;
+    --warn: #e7a177;
+    --win-bg: #2a4032;
+    --win-fg: #cfeeda;
+    --card: #2b2b2f;
+    --sel: #303036;
+    --chg: #3a3220;
+    --chg-line: #8a6d2a;
+    --c-sci: #24412c; --c-lit: #233552; --c-hist: #4d2828; --c-fa: #3b2c52; --c-rmp: #4a3c1d; --c-oth: #38383e;
+  }
+
+}
+:root[data-theme="dark"] {
+    /* soft dark: charcoal rather than near-black, off-white text */
+    --bg: #232326;
+    --fg: #e4e4e7;
+    --muted: #a1a1aa;
+    --line: #36363c;
+    --link: #8fb0f5;
+    --hover-bg: #2c2c31;
+    --ok: #6fc58d;
+    --bad: #f08a8a;
+    --pick: #38383f;
+    --pick-line: #4d4d55;
+    --warn: #e7a177;
+    --win-bg: #2a4032;
+    --win-fg: #cfeeda;
+    --card: #2b2b2f;
+    --sel: #303036;
+    --chg: #3a3220;
+    --chg-line: #8a6d2a;
+    --c-sci: #24412c; --c-lit: #233552; --c-hist: #4d2828; --c-fa: #3b2c52; --c-rmp: #4a3c1d; --c-oth: #38383e;
+  }
+
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+.wrap { max-width: 860px; margin: 0 auto; padding: 28px 16px 64px; }
+.wrap.narrow { max-width: 560px; }
+header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 24px; }
+header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+header .sub { color: var(--muted); }
+header .spacer { flex: 1; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h2 {
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted);
+  margin: 28px 0 8px;
+}
+button, .btn {
+  font: inherit; color: var(--link);
+  background: none; border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 14px; cursor: pointer;
+}
+button:hover, .btn:hover { border-color: var(--link); text-decoration: none; }
+button:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
+button.primary { font-weight: 600; }
+input, select {
+  font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+}
+input:focus, select:focus { outline: none; border-color: var(--link); }
+textarea {
+  font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  width: 100%; resize: vertical;
+}
+textarea:focus { outline: none; border-color: var(--link); }
+.chip {
+  border: 1px solid var(--line); border-radius: 99px; padding: 3px 12px;
+  cursor: grab; user-select: none;
+}
+.chip .muted { font-size: 12px; }
+.slot.dragover { border-color: var(--link); background: var(--hover-bg); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row[hidden] { display: none; } /* display:flex would otherwise beat [hidden] */
+.card {
+  border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px; margin-bottom: 8px;
+}
+.card:hover { background: var(--hover-bg); }
+/* overflow-wrap back to normal: cells wrap at word boundaries only —
+   under the body's anywhere a narrow screen crushes name columns to
+   one character per line instead of letting the .tablewrap scroll */
+table { border-collapse: collapse; width: 100%; overflow-wrap: normal; }
+.brk { overflow-wrap: anywhere; } /* filename cells: one long "word" */
+/* name columns keep a readable floor; squeezed further they wrap into a
+   few lines and the .tablewrap scrolls for the stat columns */
+th.name, td.name { min-width: 14ch; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.muted { color: var(--muted); }
+.ok { color: var(--ok); }
+.bad { color: var(--bad); }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+#msg { min-height: 20px; color: var(--muted); margin: 10px 0; }
+#msg.bad { color: var(--bad); }
+.tablewrap { overflow-x: auto; }
+th.sep, td.sep { border-left: 1px solid var(--line); }
+.rhead {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted); margin: 16px 0 2px;
+}
+.game.plain, details.game summary {
+  padding: 6px 10px; border-bottom: 1px solid var(--line);
+}
+details.game summary { cursor: pointer; }
+details.game summary:hover { background: var(--hover-bg); }
+details.game .boxes {
+  display: flex; flex-wrap: wrap; gap: 0 28px;
+  padding: 2px 10px 12px; border-bottom: 1px solid var(--line);
+}
+details.game .boxes .tablewrap { flex: 1; min-width: 300px; }
+table.box th:first-child {
+  font: inherit; font-weight: 600; color: var(--fg);
+  text-transform: none; letter-spacing: normal;
+}
+.pill {
+  display: inline-block; font-size: 12px; border: 1px solid var(--line);
+  border-radius: 99px; padding: 1px 9px; color: var(--muted);
+  /* chips never wrap internally — body's overflow-wrap:anywhere would
+     otherwise stack the digits of "round 10" when a flex row squeezes */
+  white-space: nowrap;
+}
+/* an Undergraduate / Division II mark beside a team's or player's name:
+   a small filled tag, a colour of its own for each (neither the links' blue) so the two
+   read apart down a column of names */
+.ntag {
+  display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 700; line-height: 1.45;
+  letter-spacing: 0.02em; border-radius: 5px; padding: 0 6px; vertical-align: 1px; white-space: nowrap;
+  color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, var(--bg));
+}
+.ntag.d2 { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, var(--bg)); }
+.pill.on { color: var(--ok); border-color: var(--ok); }
+.pill.warn { color: var(--bad); border-color: var(--bad); }
+.pill.link { cursor: pointer; }
+.pill.link:hover { border-color: var(--link); color: var(--link); }
+/* Public + set pages: navigation and filters. Views are bold words (a
+   different shape from the page tabs above them); filters are quiet
+   chips whose pick is a darker neutral, so the pick reads without
+   competing with the stats. Subcategories hang off a rule one size
+   down, and a picked one is outlined where a picked category is filled,
+   so the two levels never look alike. .pill stays for status badges. */
+.views { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-bottom: 12px; }
+.views .grow { flex: 1; }
+.view {
+  font: inherit; font-weight: 600; color: var(--muted); background: none; border: none;
+  border-radius: 0; padding: 2px 0; cursor: pointer; white-space: nowrap;
+}
+.view:hover { color: var(--fg); text-decoration: none; }
+.view.on {
+  color: var(--fg); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px;
+}
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chipstack { display: grid; gap: 8px; margin-bottom: 12px; }
+.chip {
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--hover-bg);
+  border: none; border-radius: 8px; padding: 3px 10px; cursor: pointer; white-space: nowrap;
+}
+a.chip:hover, button.chip:hover { color: var(--fg); text-decoration: none; box-shadow: inset 0 0 0 1px var(--line); }
+.chip.on { background: var(--pick); font-weight: 600; box-shadow: inset 0 0 0 1px var(--pick-line); }
+.chip .n { font-size: 11px; color: var(--muted); margin-left: 5px; font-weight: 400; }
+.chip.off { color: var(--muted); cursor: default; box-shadow: none; }
+.chips.sub { margin-left: 4px; padding-left: 12px; border-left: 2px solid var(--pick-line); gap: 4px; }
+.chips.sub .chip { background: none; color: var(--muted); padding: 2px 8px; }
+.chips.sub .chip:hover { background: var(--hover-bg); color: var(--fg); box-shadow: none; }
+.chips.sub .chip.on { background: none; color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+.chips.sub2 { margin-left: 20px; }
+.ranknote { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 7px; margin: 0 0 6px; }
+.ranknote .i {
+  width: 16px; height: 16px; flex: none; border-radius: 99px; border: 1px solid var(--muted);
+  display: inline-grid; place-items: center; font: italic 700 11px/1 Georgia, serif;
+}
+tr.catsub td { color: var(--muted); }
+tr.catsub td:first-child { padding-left: 28px; }
+tr.catsub2 td { color: var(--muted); }
+tr.catsub2 td:first-child { padding-left: 48px; }
+tr.cattop td:first-child { font-weight: 600; }
+/* Unknown: tags the site couldn't read, shown as written */
+.chip.unc { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-style: italic; }
+.chip.unc.on { color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+tr.uncat.cattop td:first-child { font-style: italic; color: var(--muted); }
+tr.uncat.catsub td:first-child { color: var(--fg); white-space: normal; }
+/* Loading (busy.js): the pressed button spins and counts; a thin bar
+   under its row fills as the steps land; a round chip being uploaded
+   spins in place of its dot */
+.spin {
+  width: 14px; height: 14px; border-radius: 99px; flex: none; display: inline-block;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+button.busy {
+  display: inline-flex; align-items: center; gap: 8px; color: var(--fg);
+  border-color: var(--pick-line); background: var(--hover-bg); font-variant-numeric: tabular-nums;
+}
+button.busy:disabled { color: var(--fg); }
+.busybar { height: 3px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 8px; }
+.busybar i { display: block; height: 100%; width: 0; background: var(--fg); transition: width .25s ease; }
+.chiprow .rchip.up { border-color: var(--fg); }
+.chiprow .rchip.up .dot { background: none; border: 2px solid var(--fg); border-right-color: transparent; animation: spin .7s linear infinite; }
+.chip.going { opacity: .45; }
+tr.fresh td { animation: arrive .6s ease; }
+@keyframes arrive { from { background: var(--pick); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .spin, .rchip.up .dot { animation-duration: 2s; } tr.fresh td { animation: none; } }
+/* Tournament Setup: what a tab is for, above its first section */
+.setupintro { max-width: 70ch; margin: 14px 0 0; }
+/* Live Hub: auto-advance switch and which rooms have started the round */
+.autoadv { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-top: 10px; display: grid; gap: 8px; }
+.autoadv .fg { color: var(--fg); }
+.roomstarts { display: flex; flex-wrap: wrap; gap: 6px; }
+.roomstart { font-size: 13px; border-radius: 8px; padding: 3px 10px; background: var(--hover-bg); display: inline-flex; gap: 6px; align-items: center; }
+.roomstart .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--line); }
+.roomstart.on { background: var(--pick); }
+.roomstart.on .dot { background: var(--ok); }
+.roomstart.bye { color: var(--muted); background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.roomstart.bye .dot { background: none; border: 1px dashed var(--muted); }
+/* Live Hub: protests drawer */
+.protest td { padding-block: 9px; vertical-align: top; }
+.protest .q { font-weight: 600; white-space: nowrap; }
+.protest .given { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.protest .reason { display: block; min-width: 22ch; max-width: 40ch; }
+.protest .score { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.protest .swing { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.protest.ruled td, .protest.ruled .reason { color: var(--muted); }
+.ruling { display: flex; flex-direction: column; gap: 4px; min-width: 190px; }
+.ruling input { font-size: 13px; padding: 3px 8px; }
+.ruling .who { font-size: 12px; color: var(--muted); }
+.followup {
+  font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px;
+}
+.followup.wait { border-color: var(--bad); }
+.statusbar {
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+  display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 10px;
+}
+.statusbar .big { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* TO broadcasts. Same card vocabulary as everything else, with the section
+   header treatment as the label, so they read as part of the page rather
+   than a bolted-on banner. */
+.ann { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
+.ann .annlabel {
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted); margin-bottom: 3px;
+}
+.ann .annmeta { font-size: 12px; margin-top: 4px; }
+.ann.alert { border-color: var(--bad); }
+.ann.alert .annlabel { color: var(--bad); }
+/* reader page: one quiet strip, never a card — MODAQ owns that screen */
+.annstrip {
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  padding: 5px 16px; display: flex; gap: 10px; align-items: baseline; font-size: 13px;
+}
+.annstrip[hidden] { display: none; }
+.annstrip { flex-wrap: wrap; }
+.annstrip .k {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted); flex: none;
+}
+.annstrip .k.bad { color: var(--bad); }
+details.drawer { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+details.drawer > summary {
+  padding: 8px 14px; cursor: pointer;
+  display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
+}
+details.drawer > summary:hover { background: var(--hover-bg); border-radius: 9px; }
+details.drawer > summary .dtitle {
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted);
+}
+details.drawer > .inner { padding: 4px 14px 14px; }
+details.drawer > .inner > h2:first-of-type { margin-top: 10px; }
+button.small { padding: 2px 10px; font-size: 13px; }
+.chiprow { display: flex; gap: 6px; flex-wrap: wrap; }
+.rchip {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px;
+  color: var(--fg); font-variant-numeric: tabular-nums;
+}
+a.rchip:hover { border-color: var(--link); text-decoration: none; }
+.rchip.has { border-color: var(--ok); }
+.rchip .dot { width: 7px; height: 7px; border-radius: 99px; background: var(--line); flex: none; }
+.rchip.has .dot { background: var(--ok); }
+.rchip.has.warn { border-color: var(--bad); }
+.rchip.has.warn .dot { background: var(--bad); }
+/* set editor's packet review */
+.review .qrow { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.review .qrow .qhead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.review .qrow .snippet { font-size: 13px; color: var(--muted); max-width: 640px; }
+.review .qrow .warn { color: var(--bad); font-size: 13px; }
+.review .qrow .ident { font-size: 13px; color: var(--muted); }
+details.rgroup summary { padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
+details.rgroup summary:hover { background: var(--hover-bg); }
+details.rgroup summary .pill { margin: 0 4px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tabs[hidden] { display: none; } /* display:flex would otherwise beat [hidden] */
+.tab {
+  font: inherit; background: none; border: none; border-bottom: 2px solid transparent;
+  border-radius: 0; color: var(--muted); padding: 7px 14px; cursor: pointer;
+}
+.tab.active { color: var(--fg); border-bottom-color: var(--link); font-weight: 600; }
+.tab:hover { color: var(--fg); }
+.sched td { vertical-align: top; }
+.sched .g { min-width: 14ch; }
+.sched .score { font-size: 12px; font-variant-numeric: tabular-nums; }
+.sched .win { color: var(--ok); font-weight: 600; }
+.sched td.now, .sched th.now { background: var(--hover-bg); }
+.sched .ph { color: var(--muted); font-style: italic; }
+.roundcell { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.slotchip {
+  display: inline-block; border: 1px solid var(--line); border-radius: 99px;
+  padding: 1px 10px; margin: 1px 0; cursor: pointer; user-select: none;
+}
+.slotchip:hover { background: var(--hover-bg); }
+.slotchip.sel { border-color: var(--link); color: var(--link); }
+.slotchip.ph { color: var(--muted); font-style: italic; }
+.gcell { display: flex; align-items: center; gap: 6px; }
+.gmove { color: var(--muted); cursor: pointer; user-select: none; padding: 2px 4px; }
+.gmove:hover, .gmove.sel { color: var(--link); }
+.q { max-width: 640px; margin: 4px 0 6px; }
+.bw { text-decoration: underline 2px; text-underline-offset: 3px; }
+.bw sup { font-size: 10px; font-weight: 700; }
+.bw.pow { text-decoration-color: var(--link); }
+.bw.pow sup { color: var(--link); }
+.bw.get { text-decoration-color: var(--ok); }
+.bw.get sup { color: var(--ok); }
+.bw.neg { text-decoration-color: var(--bad); }
+.bw.neg sup { color: var(--bad); }
+.bw.zero { text-decoration-color: var(--muted); }
+.bw.zero sup { color: var(--muted); }
+/* a pronunciation guide, faded as MODAQ shows it */
+.q .pg { color: var(--muted); }
+.pow-t { color: var(--link); }
+details.qd summary {
+  padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer;
+}
+details.qd summary:hover { background: var(--hover-bg); }
+details.qd summary .roundcell { margin-right: 6px; }
+details.qd .qdmeta {
+  float: right; font-size: 12px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+details.qd .qdmeta .ok, details.qd .qdmeta .bad, details.qd .qdmeta .pow-t { font-weight: 600; }
+details.qd .qdbody { padding: 6px 10px 4px; border-bottom: 1px solid var(--line); }
+/* a bonus sits indented under the tossup it was read with */
+details.qd.bonus summary, details.qd.bonus .qdbody { padding-left: 34px; }
+.buzzlist { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+/* a bonus part: its packet marker ([10h]) before the text; its answerline with how
+   many rooms got it at the right (buzzview.js bonusBodyHtml) */
+.bdiff { font-variant-numeric: tabular-nums; }
+.bpans { display: flex; align-items: baseline; gap: 12px; }
+.bpans > :first-child { flex: 1; min-width: 0; }
+.bpconv { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; }
+/* set page: one question's plays, grouped by the wording they heard */
+.revnote { font-size: 13px; color: var(--muted); margin: 4px 0 8px; max-width: 640px; }
+.revblock { border-left: 2px solid var(--line); padding-left: 10px; margin: 10px 0 4px; }
+/* a question's versions on the set's Buzzpoints (setview.js questionHtml) */
+.vers { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.vers button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 8px; cursor: pointer; }
+.vers button.on { color: var(--fg); border-color: var(--fg); }
+details.qd summary .pill { font-size: 11px; margin-left: 6px; }
+.buzzlist .ok, .buzzlist .bad, .buzzlist .pow-t, .buzzlist .muted {
+  font-variant-numeric: tabular-nums; font-weight: 600;
+}
+/* dashboard: Tournament Setup / Live Hub split */
+.tabs.bigtabs { margin-bottom: 10px; }
+.bigtabs .tab { font-size: 17px; padding: 8px 18px; }
+.bigtabs .ndot { color: var(--bad); font-weight: 700; }
+.banner {
+  border: 1px solid var(--bad); border-radius: 10px; padding: 10px 14px;
+  margin-top: 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+}
+.steps { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+.step {
+  display: inline-flex; gap: 6px; align-items: center; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 99px; padding: 3px 12px; font-size: 13px;
+}
+.step.done { border-color: var(--ok); }
+.step.done .mark { color: var(--ok); }
+.step .mark { color: var(--muted); font-weight: 700; }
+.step:hover { background: var(--hover-bg); }
+/* roster editor */
+.playerline { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
+/* roster editor: a rename's note under the team or player, with its Undo */
+.rnote { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 13px; margin: 0 0 4px; }
+.rnote:empty { display: none; }
+.rhelp { font-size: 13px; margin: 0 0 10px; }
+.playerline input:not([type="checkbox"]) { flex: 1; min-width: 160px; }
+/* Roster: the Track switches, and a UG / DII box per team and player */
+/* Roster editor: a sheet, one team a row */
+.rgridwrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+table.rgrid { table-layout: fixed; width: 100%; font-size: 13px; background: var(--bg); }
+.rgrid col.rseed { width: 44px; }
+.rgrid col.rteam { width: 150px; }
+.rgrid col.radd, .rgrid col.rdel { width: 30px; }
+.rgrid th, .rgrid td { border: 1px solid var(--line); padding: 0; height: 28px; overflow: hidden; }
+.rgrid tr > :first-child { border-left: 0; }
+.rgrid tr > :last-child { border-right: 0; }
+.rgrid thead th { border-top: 0; }
+.rgrid tbody tr:last-child > * { border-bottom: 0; }
+.rgrid thead th {
+  font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 500;
+  color: var(--muted); background: var(--card); padding: 0 8px; white-space: nowrap;
+}
+.rgrid th.rseed { text-align: center; padding: 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); background: var(--card); }
+.rgrid th.rseed[draggable] { cursor: grab; }
+.rgrid th.radd { text-align: center; }
+.rgrid .rdel { text-align: center; }
+.rgrid .rcell { display: flex; align-items: center; }
+.rgrid td input {
+  flex: 1 1 auto; width: 100%; min-width: 0; border: 0; border-radius: 0; background: transparent;
+  padding: 0 6px; height: 27px; font: inherit; color: inherit; text-overflow: ellipsis;
+}
+.rgrid td input:focus { outline: none; }
+.rgrid td.rteam input { font-weight: 600; }
+.rgrid td:focus-within { outline: 2px solid var(--link); outline-offset: -2px; }
+.rgrid td.rbad { outline: 2px solid var(--bad); outline-offset: -2px; }
+.rgrid td.rnamed { background: var(--chg); }
+.rgrid tr.rdrop th.rseed { box-shadow: inset 0 3px 0 var(--link); }
+.rgrid .rcx { display: inline-flex; gap: 2px; align-items: center; padding-right: 4px; flex: none; }
+.rgrid .rcx:empty { display: none; }
+.rgrid .rcx .ntag { margin-left: 0; }
+.rbtn { border: 0; background: none; padding: 0 3px; color: var(--link); font-size: 14px; line-height: 1; cursor: pointer; }
+.rtag {
+  border: 1px dashed var(--line); background: none; border-radius: 5px; padding: 0 5px;
+  font-size: 10px; font-weight: 700; line-height: 1.45; color: var(--muted); cursor: pointer; display: none; padding: 0 3px;
+}
+.rgrid td:hover .rtag, .rgrid td:focus-within .rtag, .rtag.on { display: inline-block; }
+.rtag.on.ug { border: 1px solid transparent; color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, var(--bg)); }
+.rtag.on.d2 { border: 1px solid transparent; color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, var(--bg)); }
+#rosteredit { position: relative; }
+.rgrid .rpen { display: none; color: var(--muted); }
+.rgrid .rpen:hover { color: var(--link); }
+.rgrid td:hover .rpen, .rgrid td:focus-within .rpen { display: inline-block; }
+.rgrid td input[readonly] { cursor: default; }
+.rpop {
+  position: absolute; z-index: 5; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); display: grid; gap: 6px; font-size: 13px;
+}
+.rpop input { width: 180px; }
+.rpophead { color: var(--muted); }
+.rpophead b { color: var(--fg); }
+.rtrack { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 10px; font-size: 14px; }
+.rmark { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.rmark input, .rtrack input { margin: 0; padding: 0; width: 15px; height: 15px; accent-color: var(--link); }
+.rtrack label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.rmarks { display: inline-flex; gap: 12px; align-items: center; }
+.xbtn {
+  border: none; color: var(--muted); background: none; cursor: pointer;
+  font-size: 15px; padding: 2px 6px; border-radius: 6px;
+}
+.xbtn:hover { color: var(--bad); border: none; }
+.xbtn:disabled { color: var(--line); }
+.seedmove { display: inline-flex; flex-direction: column; }
+.seedmove .xbtn { font-size: 9px; padding: 0 4px; line-height: 1.2; }
+.seedmove .xbtn:hover:not(:disabled) { color: var(--link); }
+/* schedule editor */
+.rowtools { display: inline-flex; gap: 2px; margin-left: 4px; visibility: hidden; }
+tr:hover .rowtools { visibility: visible; }
+.rowtools .xbtn { font-size: 13px; padding: 0 4px; }
+.byetray { min-width: 90px; min-height: 26px; border-radius: 8px; }
+.byetray.dragover { outline: 2px dashed var(--link); outline-offset: -2px; }
+th .colx { visibility: hidden; }
+th:hover .colx { visibility: visible; }
+.gamebox {
+  display: flex; align-items: center; gap: 2px; cursor: grab;
+  border: 1px solid transparent; border-radius: 8px; padding: 1px 3px;
+}
+.gamebox:hover { border-color: var(--line); }
+.gamebox.sel { border-color: var(--link); }
+.ghandle {
+  color: var(--muted); cursor: grab; user-select: none; padding: 2px 5px;
+  border-radius: 6px; font-size: 13px;
+}
+.ghandle:hover { color: var(--link); background: var(--hover-bg); }
+.gamebox.sel .ghandle { color: var(--link); }
+select.slotsel { padding: 2px 6px; font-size: 13px; max-width: 16ch; }
+/* tiebreaker splitter drop zone */
+.slotdrop {
+  border: 1px dashed var(--line); border-radius: 8px; padding: 6px 12px;
+  color: var(--muted); font-size: 13px;
+}
+.slotdrop.dragover { border-color: var(--link); background: var(--hover-bg); color: var(--fg); }
+.modalback {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: center; justify-content: center; z-index: 10;
+}
+.modalback[hidden] { display: none; }
+.modal {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+  padding: 20px; max-width: 480px; margin: 16px;
+}
+.modal .linkbox {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  word-break: break-all;
+}
+.modal .linkrow { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.modal .linkrow .linkbox { flex: 1; min-width: 0; }
+.modal .linkrow button { flex: none; }
+.modal .modalbtns { justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 640px) {
+  .wrap { padding: 18px 12px 48px; }
+  button, .btn { padding: 10px 16px; }
+  input, select { padding: 9px 10px; }
+}
+.phone .wrap { padding: 18px 12px 48px; }
+.phone button, .phone .btn { padding: 10px 16px; }
+.phone input, .phone select { padding: 9px 10px; }
+
+
+/* The one loud action on a page (Advance to round N): filled, so it stands
+   out from every outlined button around it. */
+:root { --act: #1d4ed8; --act-fg: #ffffff; --act-hover: #1e40af; }@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) { --act: #3b6fd4; --act-fg: #f5f7fb; --act-hover: #4a7de0; }
+ }
+:root[data-theme="dark"] { --act: #3b6fd4; --act-fg: #f5f7fb; --act-hover: #4a7de0; }
+ 
+button.advance { background: var(--act); border-color: var(--act); color: var(--act-fg); border-radius: 10px; }
+button.advance:hover { background: var(--act-hover); border-color: var(--act-hover); }
+button.advance:disabled { background: var(--hover-bg); border-color: var(--line); color: var(--muted); }
+/* Packets: one row per round, the packet it reads beside it */
+.pkhead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.pkhead h2 { margin-bottom: 0; }
+.pkcount { color: var(--fg); }
+.secnote { color: var(--muted); font-size: 14px; margin: 6px 0 12px; }
+.pkbar { margin-bottom: 10px; }
+/* staged files: the label and its buttons on one line, then one file a line */
+.pkstaged { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.pkstagedhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.pkstaged .chip { cursor: grab; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+table.pktable { margin-top: 4px; border-top: 1px solid var(--line); }
+.pktable td { vertical-align: middle; }
+.pktable .pkn { width: 110px; white-space: nowrap; color: var(--muted); }
+.pktable .pkfile { overflow-wrap: anywhere; }
+.pktable .pkfile a { color: var(--fg); }
+.pktable .pkact { width: 1%; text-align: right; }
+.pktable .dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 10px;
+  box-shadow: inset 0 0 0 1.5px var(--muted); vertical-align: 1px; }
+.pktable tr.has .dot { background: var(--ok); box-shadow: none; }
+.pktable tr.has .pkn { color: var(--fg); }
+.pktable tr.warn .dot { background: var(--bad); }
+.pktable tr.slot.dragover td { background: var(--sel); }
+.pktable tr.up .dot { background: none; box-shadow: none; border: 2px solid var(--fg); border-right-color: transparent;
+  width: 6px; height: 6px; animation: spin .7s linear infinite; }
+/* a row's symbol buttons, and a placed packet's drag handle */
+.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0;
+  border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); vertical-align: middle; cursor: pointer; }
+.icon:hover { color: var(--fg); border-color: var(--line); background: var(--hover-bg); }
+.icon:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.pktable .pkact { white-space: nowrap; }
+.pkitem[draggable="true"] { cursor: grab; }
+.pkitem .grip { color: var(--muted); margin: 0 8px 0 -4px; letter-spacing: -3px; font-size: 13px; }
+.pkitem[draggable="true"]:hover .grip { color: var(--fg); }
+.pkundo { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; padding: 4px 0; }
+/* packet preview: the packet as pages, tossup then its bonus */
+.pkview { position: fixed; inset: 0; z-index: 50; background: rgba(20, 20, 22, .55); display: flex; flex-direction: column; }
+.pkviewbar { display: flex; align-items: center; gap: 6px; padding: 8px 14px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.pkviewname { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkviewbar .icon { color: var(--fg); }
+.pkviewscroll { flex: 1; overflow: auto; padding: 24px 16px 48px; }
+/* paper stays white in both themes, as a PDF viewer shows it */
+.pkpage { background: #fff; color: #1a1a1a; max-width: 760px; margin: 0 auto; padding: 48px 56px; box-shadow: 0 2px 16px rgba(0, 0, 0, .3);
+  font: 15px/1.55 Georgia, "Times New Roman", serif; }
+.pkpage .muted { color: #71717a; }
+.pkpage .bad { color: #b91c1c; }
+.pktitle { font-size: 19px; font-weight: 700; text-align: center; margin-bottom: 2px; }
+.pkcounts { text-align: center; color: #71717a; font-size: 13px; margin-bottom: 26px; }
+.pkpair { padding: 14px 0 16px; border-top: 1px solid #e4e4e7; }
+.pkq { margin-top: 6px; }
+.pkno { font-weight: 700; margin-right: 4px; }
+.pkbonus { margin-top: 18px; }
+.pkpart { margin-top: 10px; }
+.pka { margin-top: 4px; }
+.pkm { color: #71717a; font-size: 13px; margin-top: 4px; }
+
+/* Bracket colors (a schedule bracket's order in its phase, mod 8):
+   the schedule editor, Live Hub and the room pages share them. */
+.lane-0 { --lc: #2f5fb3; --lt: #eef2fa; }
+.lane-1 { --lc: #b8741a; --lt: #fbf3e6; }
+.lane-2 { --lc: #2f7d57; --lt: #eaf5ef; }
+.lane-3 { --lc: #8b3fa6; --lt: #f5ecf8; }
+.lane-4 { --lc: #1f7a8c; --lt: #e6f3f5; }
+.lane-5 { --lc: #b83b5e; --lt: #f9e9ee; }
+.lane-6 { --lc: #6b7a1f; --lt: #f1f4e3; }
+.lane-7 { --lc: #5b6475; --lt: #eceef2; }
+.lane-x { --lc: var(--muted); --lt: var(--hover-bg); }@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]) .lane-0 { --lc: #8fb0f5; --lt: #26314a; }
+:root:not([data-theme="light"]) .lane-1 { --lc: #e3ad63; --lt: #3a2f20; }
+:root:not([data-theme="light"]) .lane-2 { --lc: #74c69b; --lt: #21352a; }
+:root:not([data-theme="light"]) .lane-3 { --lc: #c99ae0; --lt: #33263a; }
+:root:not([data-theme="light"]) .lane-4 { --lc: #6cc3d3; --lt: #1f3337; }
+:root:not([data-theme="light"]) .lane-5 { --lc: #ec8ea8; --lt: #3a2229; }
+:root:not([data-theme="light"]) .lane-6 { --lc: #b7c46a; --lt: #2c301c; }
+:root:not([data-theme="light"]) .lane-7 { --lc: #a9b1c1; --lt: #2c2f36; }
+
+}
+:root[data-theme="dark"] .lane-0 { --lc: #8fb0f5; --lt: #26314a; }
+:root[data-theme="dark"] .lane-1 { --lc: #e3ad63; --lt: #3a2f20; }
+:root[data-theme="dark"] .lane-2 { --lc: #74c69b; --lt: #21352a; }
+:root[data-theme="dark"] .lane-3 { --lc: #c99ae0; --lt: #33263a; }
+:root[data-theme="dark"] .lane-4 { --lc: #6cc3d3; --lt: #1f3337; }
+:root[data-theme="dark"] .lane-5 { --lc: #ec8ea8; --lt: #3a2229; }
+:root[data-theme="dark"] .lane-6 { --lc: #b7c46a; --lt: #2c301c; }
+:root[data-theme="dark"] .lane-7 { --lc: #a9b1c1; --lt: #2c2f36; }
+
+
+i.lane-0, i.lane-1, i.lane-2, i.lane-3, i.lane-4, i.lane-5, i.lane-6, i.lane-7 {
+  display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--lc); flex: none;
+}
+
+/* A game's scoresheet (sheetview.js), on the public Scoreboard and as the
+   hub's example. Dense on purpose: 16px rows and narrow player columns, so
+   a game of two five-player teams fits a phone without scrolling sideways. */
+.sx { width: auto; border-collapse: separate; border-spacing: 0; font-size: 10px; line-height: 1; }
+table.sx th { font-size: 9px; font-weight: 600; text-transform: none; letter-spacing: 0; text-align: center;
+  padding: 0 1px 2px; color: var(--muted); border-bottom: none; }
+.sx th.tn { font-size: 10px; text-align: left; padding-left: 3px; color: var(--fg);
+  max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx thead tr:last-child th { border-bottom: 1px solid var(--line); }
+.sx td { padding: 1px; height: 16px; white-space: nowrap; text-align: center; border-bottom: 1px solid var(--line); }
+.sx td.pl, .sx th.pl, .sx th.bon { border-right: 1px solid var(--line); }
+.sx tr.half td { border-top: 1px solid var(--muted); }
+.sx tr.ot td { border-top: 1px dashed var(--muted); }
+.sx .pl { width: 17px; min-width: 17px; }
+.sx .t0 { border-left: 1px solid var(--muted); }
+.sx td.bon, .sx th.bon { min-width: 20px; padding: 1px; }
+.sx th.bon { font-weight: 500; }
+.sx tbody td.out { background: repeating-linear-gradient(135deg, transparent 0 3px,
+  color-mix(in srgb, var(--fg) 14%, transparent) 3px 4px), var(--bg); }
+.sx td.chg { box-shadow: inset 0 2px 0 var(--fg); }
+.sx td b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sx .qn { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; padding-right: 3px; }
+.sx .qn .sub { color: var(--fg); margin-left: 1px; }
+.sx .qc { padding: 1px 3px 1px 0; }
+/* one width for all tags, sized to the longest label (Chem, Myth, OSci) */
+.sx .cf { display: inline-block; box-sizing: border-box; width: 5ch; padding: 1px 0; border-radius: 2px;
+  font-size: 9px; font-weight: 600; color: var(--fg); background: var(--c-oth); }
+.sx .cf.sci { background: var(--c-sci); }
+.sx .cf.lit { background: var(--c-lit); }
+.sx .cf.hist { background: var(--c-hist); }
+.sx .cf.fa { background: var(--c-fa); }
+.sx .cf.rmp { background: var(--c-rmp); }
+.sx .m { font-size: 9px; letter-spacing: -1.5px; }
+.sx .x { color: var(--muted); opacity: 0.7; }
+.sx .qs { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; padding-left: 4px;
+  border-left: 1px solid var(--muted); }
+.sx tfoot td { font-weight: 700; border-top: 1px solid var(--muted); border-bottom: none; padding-top: 3px; }
+.sx tfoot td.qs { color: var(--fg); }
+@media (hover: hover) { .sx td[title]:hover { background: var(--hover-bg); } }
+.sxsubs { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+
+.tabnum { font-variant-numeric: tabular-nums; }
+
+/* warnask.js: a warning that asks before going on */
+.warnask .modal { max-width: 440px; }
+.warnask .modal h2 { margin-top: 0; font-size: 18px; text-transform: none; letter-spacing: normal; color: var(--fg); }
+.warnask .modal p { margin: 8px 0 0; }
+.warnask .modalbtns { gap: 8px; flex-wrap: wrap; }
+
+/* ---- deciders (deciders.js) ---- */
+
+/* the proposal: a Tiebreakers section, one panel per tied pool in its pool's color */
+/* the section stands out while a tie is open */
+.tbsec { margin-top: 24px; padding: 0 0 4px; }
+.tbsec.tbopen { padding: 14px 16px 16px; border: 2px solid var(--warn); border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 9%, var(--bg)); }
+.tbsechead { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.tbsec.tbopen .tbsechead { border-bottom-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.tbsechead h2 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+.tbsec.tbopen .tbsechead h2 { color: var(--warn); }
+.tbalert { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; }
+.tbcount { margin-left: auto; font-weight: 600; color: var(--warn); }
+.tbsechead .muted { margin-left: auto; }
+/* one panel per tied pool, in the pool's color */
+.tbcard { margin-top: 14px; padding: 12px 16px 12px 18px; border: 1px solid var(--line); border-left: 4px solid var(--lc);
+  border-radius: 10px; background: color-mix(in srgb, var(--lt) 40%, var(--bg)); font-size: 14px; }
+.tbhead { display: flex; gap: 12px; align-items: center; }
+.tbhead h3 { margin: 0; font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.tbhead h3 i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--lc); }
+.tbstatus { margin-left: auto; color: var(--warn); font-weight: 600; font-size: 13px; }
+.tbstatus.ok { color: var(--ok); }
+.tbwhy { margin: 6px 0 0; }
+.tbstats { width: auto; min-width: 0; margin: 10px 0 4px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tbstats th { font-weight: 500; color: var(--muted); text-align: left; padding: 2px 18px 2px 0; border-bottom: 1px solid var(--line); }
+.tbstats td { padding: 3px 18px 3px 0; }
+.tbstats .num { text-align: right; }
+.tbgames { margin: 10px 0 2px; padding-left: 22px; }
+.tbgames li { margin: 4px 0; }
+.tbpp { display: inline-flex; gap: 5px; align-items: center; margin-left: 14px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.tbpp input { margin: 0; }
+.tbedit [data-decdel] { margin-left: 14px; }
+.tbhow { display: flex; gap: 14px; margin-top: 8px; align-items: center; }
+.tbplace { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.tbdone { margin: 8px 0 0; font-weight: 500; }
+.tbedit select { width: auto; max-width: 220px; }
+/* each game's tiebreaker round and room */
+.tbtag { display: inline-block; min-width: 200px; margin-right: 10px; font-size: 12px; color: var(--muted); }
+.tbtag.off { opacity: .6; }
+/* which tiebreaker packets the games read */
+.tbpks { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0 2px; font-size: 13px; }
+.tbpk { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.tbpk.on { border-color: var(--warn); color: var(--fg); }
+.tbpk span { color: var(--muted); }
+.tbpk.bad, .tbpk.bad span { color: var(--warn); }
+/* the Packets step: tiebreaker packets indented under the round they follow */
+.tbpkrow td.pkn { padding-left: 28px; }
+.tbpktag { display: inline-block; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tbpkfoot td { padding-left: 28px; font-size: 13px; }
+.tbpkfoot .linkbtn { margin-left: 12px; font-size: 13px; }
+/* the Uploads grid: tiebreaker columns, set off from the rounds */
+.ugrid th.tbcol, .ugrid td.tbcol { background: color-mix(in srgb, var(--warn) 8%, transparent); font-size: 12px; }
+.ugrid th.tbcol { color: var(--warn); }
+/* a game's room */
+.tbroom { width: auto; font-size: 12px; padding: 1px 4px; margin-left: 2px; }
+/* a resolved tie, folded to its result */
+.tbcard.folded { padding-top: 10px; padding-bottom: 10px; }
+.tbcard.folded .tbhead { flex-wrap: wrap; }
+.tbcard.folded h3 { font-size: 16px; }
+.tbresult { color: var(--fg); margin-left: 4px; }
+.tbhead .linkbtn { font-size: 13px; }
+.tbhide { margin-left: auto; }
+.tbhide + .tbstatus { margin-left: 12px; }
+/* the editor's read-only Tiebreakers block */
+.tbedphase .sgphasehead { cursor: default; }
+
+.tbtag { min-width: 290px; }
+.tbpart { margin-left: 10px; }
+.dcadd { margin-top: 14px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 10px; background: var(--bg); font-size: 14px; }
+.dcadd h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.dcgrid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; }
+.dcgrid .l { color: var(--muted); font-size: 13px; }
+.dcgrid select, .dcgrid input { width: auto; max-width: 260px; font-size: 14px; }
+.dcrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dctools { display: flex; gap: 14px; align-items: center; margin-top: 12px; }
+.tbcard.dcplain { border-left-color: var(--line); background: var(--bg); }
+.dcwhen { color: var(--muted); }
+.dcown { list-style: none; padding-left: 0; }
+@media (max-width: 640px) { .tbtag { min-width: 0; display: block; margin-bottom: 2px; } .tbpp { margin-left: 0; display: flex; } .dcgrid { grid-template-columns: 1fr; } }
+.phone .tbtag { min-width: 0; display: block; margin-bottom: 2px; }
+.phone .tbpp { margin-left: 0; display: flex; }
+.phone .dcgrid { grid-template-columns: 1fr; }
+ 
+
+.pkchips span.tbchip { color: var(--warn); }
+.pkchips span.tbchip.on { background: var(--warn); color: var(--bg); box-shadow: none; font-weight: 600; }
+#decrelease { margin-bottom: 8px; }
+
+/* the round's own release, while a tiebreaker's is the next thing to do */
+button.advance.advsecond { background: none; color: var(--link); border: 1px solid var(--line); font-weight: 500; }
+
+/* the feedback footer (home page, a tournament's hub, archive pages) and its dialog (feedback.js) */
+.sitefoot {
+  margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--line);
+  font-size: 14px; color: var(--muted);
+}
+.sitefoot button {
+  font: inherit; color: var(--link); background: none; border: none; padding: 0; border-radius: 0; cursor: pointer;
+}
+.sitefoot button:hover { text-decoration: underline; }
+.fbmodal .modal { width: min(480px, calc(100vw - 32px)); display: grid; gap: 12px; }
+.fbmodal .modal h2 { margin: 0; font-size: 18px; text-transform: none; letter-spacing: normal; color: var(--fg); }
+.fbmodal label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.fbmodal label > * { font-weight: 400; font-size: 15px; }
+.fbmodal select { justify-self: start; }
+.fbmodal .invalid { border-color: var(--bad); }
+.fbmodal .fbhp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.fbmodal .fbsay { margin: 0; font-size: 14px; }
+.fbmodal .modalbtns { margin-top: 0; gap: 8px; }
+.fbmodal .sent label, .fbmodal .sent #fbsend { display: none; }
+
+/* The room page: the reader before a game starts (read.html). Loaded after
+   td.css and uses its variables.
+   Nothing here reaches MODAQ: once a game starts, body.reading hides all of
+   this but the top bar, and MODAQ renders as it always has. */
+
+/* ---------- reader: top bar ---------- */
+.rbar {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 0 24px; min-height: 52px; border-bottom: 1px solid var(--line);
+}
+.rbar h1 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.rbar .sub { color: var(--muted); }
+.rbar .spacer { flex: 1; }
+.rbar a { font-size: 14px; }
+body:not(.reading) #game, body:not(.reading) #newgame { display: none; }
+.rmsg { padding: 0 24px; }
+.rmsg #msg:empty { display: none; }
+.rmsg #notfound { padding: 12px 0; }
+/* the TD's Test link (read_main.js testKey) */
+.rbar .testtag { color: var(--warn); }
+/* a bar across the top of the room and of the game, so the link is never mistaken for a room's */
+.teststrip { background: var(--warn); color: var(--bg); padding: 10px 24px; font-size: 15px; text-align: center; }
+.testtag[hidden], .teststrip[hidden] { display: none; }
+/* a finished game changed since its upload (read_main watchUnsaved) */
+/* pinned to the top of the screen: MODAQ scrolls the page down to its own
+   bar, which would take a strip above the header out of view */
+.unsavedstrip { position: sticky; top: 0; z-index: 1000; background: var(--warn); color: var(--bg); padding: 10px 24px; font-size: 15px; text-align: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); }
+.unsavedstrip[hidden] { display: none; }
+/* the last question, not exported yet (read_main showEndCue): a strip
+   pinned like the one above, and a ring on MODAQ's Export… button */
+.endstrip { position: sticky; top: 0; z-index: 999; background: var(--act); color: var(--act-fg); padding: 10px 24px; font-size: 15px; text-align: center; }
+.endstrip[hidden] { display: none; }
+body.qbtd-exportnow #modaq button[aria-describedby="Export"] { box-shadow: 0 0 0 4px color-mix(in srgb, var(--act) 35%, transparent); animation: qbtdring 1.6s ease-in-out infinite; }
+@keyframes qbtdring {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--act) 45%, transparent); }
+  50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--act) 10%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { body.qbtd-exportnow #modaq button[aria-describedby="Export"] { animation: none; } }
+.stripbtn { font: inherit; font-weight: 600; color: var(--warn); background: var(--bg); border: 0; border-radius: 6px; padding: 2px 10px; margin: 0 2px; cursor: pointer; }
+.stripbtn:focus-visible { outline: 2px solid var(--bg); outline-offset: 2px; }
+/* over the reader while a game uploads (read_main uploadingNote) */
+.uploading {
+  position: fixed; inset: 0; z-index: 2000000; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .25); cursor: progress;
+}
+.uploadingcard {
+  display: flex; align-items: center; gap: 12px; padding: 18px 24px; border-radius: 12px;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--line); font-size: 16px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .2);
+}
+
+/* ---------- reader: before the game ---------- */
+.rstart {
+  display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 56px;
+  max-width: 1152px; padding: 28px 64px 48px; align-items: start;
+}
+body.reading .rstart, body.reading #picker, body.reading #schedpanel, body.reading #tbpanel { display: none; }
+#picker[hidden], #schedpanel[hidden], #tbpanel[hidden] { display: none; }
+#picker { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.rlabel { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+
+/* rounds: one small button each; the live round carries a dot */
+.rounds { display: flex; flex-wrap: wrap; gap: 6px; }
+.rnd {
+  position: relative; min-width: 40px; height: 36px; padding: 0 10px;
+  display: inline-grid; place-items: center; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--line); color: var(--fg);
+  font-size: 14px; font-variant-numeric: tabular-nums;
+}
+a.rnd:hover { text-decoration: none; background: var(--hover-bg); }
+.rnd.sel { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--link); font-weight: 600; }
+.rnd.live::after {
+  content: ""; position: absolute; top: 5px; right: 5px;
+  width: 5px; height: 5px; border-radius: 99px; background: var(--ok);
+}
+.rnd.off { color: var(--muted); box-shadow: none; }
+.devgames { display: grid; gap: 4px; margin-top: 10px; font-size: 14px; }
+.devgames .muted { margin-right: 6px; }
+#packetname { display: block; font-size: 13px; margin-top: 10px; }
+
+/* the matchup, and the links that unlock or restore it */
+#teamrow { border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 22px; }
+#teamrow[hidden] { display: none; }
+.matchrow { display: flex; gap: 16px; align-items: flex-start; }
+.matchrow .grow { flex: 1; min-width: 0; }
+.matchlinks { display: flex; gap: 14px; }
+#schedfrom { font-size: 13px; color: var(--muted); }
+#byelist { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.matchup { font-size: 30px; font-weight: 600; letter-spacing: -0.01em; margin-top: 4px; line-height: 1.2; }
+.matchup .vs { font-size: 18px; font-weight: 400; color: var(--muted); }
+/* The two names and the "vs" are whole pieces: on one line when they fit,
+   and when they don't the line breaks between them, never inside a name
+   that had room. Very long pairs are set smaller. */
+.matchup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.35em; }
+.matchup > span { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.matchup.long { font-size: 21px; line-height: 1.25; }
+.matchup.long .vs { font-size: 15px; }
+.linkbtn { font: inherit; font-size: 13px; color: var(--link); background: none; border: none; padding: 0; cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; border: none; }
+#teampickers[hidden] { display: none; }
+
+/* starters: a checklist per team, no boxes */
+.lineups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 28px; }
+/* Side by side, the two team names share a row and the two lists the next,
+   so a name that wraps cannot push its own players below the other team's:
+   the lines under the names stay level, and so do the players. */
+.lineup { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; min-width: 0; }
+.lineup h4 { align-self: end; }
+.lineup h4 {
+  font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line);
+}
+.lineup h4 .count { font-weight: 400; font-size: 13px; color: var(--muted); white-space: nowrap; flex: none; }
+/* a team's column drags onto the other to swap sides */
+.lineup[draggable="true"] h4 { cursor: grab; }
+.lineup.lift { opacity: 0.4; }
+.lineup.target h4 { border-bottom-color: var(--link); }
+.lineup h4 .lname { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.lineup h4 .tgrip {
+  width: 18px; flex: none; white-space: nowrap; margin-left: -4px; padding: 0; border: none; background: none;
+  font: inherit; font-size: 14px; font-weight: 400; letter-spacing: -2px; color: var(--muted); cursor: grab; user-select: none;
+}
+.lineup h4 .tgrip:hover { color: var(--fg); border: none; }
+.lineup h4 .count.none { color: var(--bad); }
+.plist { display: grid; align-content: start; }
+/* a row: the drag grip, then the starter toggle */
+.plist .prow { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.plist .prow.dragging { opacity: 0.4; }
+.plist .grip {
+  flex: none; width: 22px; margin-left: -4px; color: var(--muted); cursor: grab;
+  user-select: none; font-size: 14px; letter-spacing: -2px; text-align: center;
+}
+.plist .prow:hover .grip { color: var(--fg); }
+.plist .p {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left;
+  font: inherit; color: var(--muted); background: none; border: none;
+  border-radius: 0; padding: 9px 0; cursor: pointer;
+}
+.plist .p:hover { border: none; color: var(--fg); }
+.plist .p .box {
+  width: 18px; height: 18px; border-radius: 4px; border: 1.5px solid var(--muted); flex: none;
+  display: grid; place-items: center; font-size: 12px; line-height: 1;
+}
+.plist .p.on { color: var(--fg); }
+.plist .p.on .box { background: var(--link); border-color: var(--link); color: var(--bg); }
+.plist .p .bench { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+.startrow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+#start { font-size: 16px; padding: 12px 36px; }
+
+/* right column: this room's schedule and the tiebreaker pool */
+.rside { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.rside h2 {
+  font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--fg);
+  margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--fg);
+}
+.rside table { font-size: 14px; }
+.rside td { border-bottom: none; padding: 6px 8px 6px 0; }
+#schedrows tr.now td { background: var(--sel); font-weight: 600; color: var(--fg); }
+#schedrows tr.now td:first-child { border-radius: 8px 0 0 8px; padding-left: 8px; }
+#schedrows tr.now td:last-child { border-radius: 0 8px 8px 0; }
+#schedrows tr td:first-child { padding-left: 8px; width: 34px; }
+/* brackets that keep their own rounds: a heading per phase and bracket */
+#schedrows tr.bhrow td { padding: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--fg); border-bottom: none; }
+#schedrows tr.bhrow i, #schedfrom i, .bname i { margin-right: 6px; vertical-align: 1px; }
+.bname { white-space: nowrap; }
+#tbrows td { border-bottom: 1px solid var(--line); padding: 8px 8px 8px 0; vertical-align: top; }
+#tbbase { font-size: 12px; margin-top: 8px; }
+
+#modaq { min-height: 70vh; }
+
+@media (max-width: 860px) {
+  .rstart { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 20px 16px 40px; }
+  .rbar { padding: 8px 16px; }
+  .rmsg { padding: 0 16px; }
+}
+.phone .rstart { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 20px 16px 40px; }
+.phone .rbar { padding: 8px 16px; }
+.phone .rmsg { padding: 0 16px; }
+
+
+
+body.reading .rmsg #msg { display: none; }
+
+/* an earlier round of this room's schedule not played yet (read_main.js renderRoundWarn) */
+.roundwarn {
+  margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--warn); border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--fg);
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline;
+}
+.roundwarn[hidden] { display: none; }
+.roundwarn span { font-weight: 600; }
+
+/* ---------- the mock's own controls (not part of the room page) ----------
+   layout: a sticky control strip, then the room page in a frame at laptop or phone width */
+:root { --mk-frame: #d4d4d0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --mk-frame: #45454c; color-scheme: dark; } }
+:root[data-theme="dark"] { --mk-frame: #45454c; color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+body { background: var(--bg); color: var(--fg); }
+.mockbar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 50; background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 8px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 60; background: var(--bg); }
+.mkrow { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.mkgrp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mkgrp > span { font-size: 12px; color: var(--muted); letter-spacing: .03em; text-transform: uppercase; margin-right: 2px; }
+.mkgrp button { font-size: 13px; padding: 4px 10px; border-radius: 7px; }
+.mkgrp button[aria-pressed="true"] { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--link); font-weight: 600; }
+.mknote { font-size: 13px; color: var(--muted); max-width: 90ch; min-width: 0; }
+.mknote b { color: var(--fg); font-weight: 600; }
+.stage { padding-block: 18px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.dev { border: 1px solid var(--mk-frame); border-radius: 10px; overflow: hidden; background: var(--bg); max-width: 1200px; margin: 0 auto; min-width: 0; }
+.dev.phone { max-width: 390px; }
+.toast { font-size: 13px; color: var(--muted); text-align: center; min-height: 18px; margin-top: 10px; }
+/* ---------- proposals: the room page's new bits, built from its own tokens ---------- */
+/* B: a round's state on its button (in qb-td / partly played) */
+.rnd.done::before { content: "\2713"; position: absolute; bottom: 2px; right: 4px; font-size: 9px; color: var(--ok); font-weight: 600; }
+.rnd.part::before { content: ""; position: absolute; bottom: 5px; right: 5px; width: 5px; height: 5px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px var(--warn); }
+.resume { display: grid; gap: 14px; }
+.resume .sline { font-size: 22px; font-variant-numeric: tabular-nums; }
+.resume .sline b { font-weight: 600; }
+.resume .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+/* the saved copies of a round's game: one line each */
+.warntext { color: var(--warn); }
+/* laptop: columns line up across the lines; narrow: each line wraps, Continue at its end */
+.saved { display: grid; grid-template-columns: repeat(5, max-content); column-gap: 18px; font-size: 14px; }
+.srow { display: contents; }
+.srow > span { display: flex; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.srow .sc { font-size: 17px; font-variant-numeric: tabular-nums; gap: 5px; }
+.srow .go button { min-width: 104px; }
+@media (max-width: 860px) {
+  .saved { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .srow > span { padding: 0; border: 0; white-space: normal; }
+  .srow .go { margin-left: auto; }
+}
+.phone .saved { display: grid; grid-template-columns: minmax(0, 1fr); }
+.phone .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.phone .srow > span { padding: 0; border: 0; white-space: normal; }
+.phone .srow .go { margin-left: auto; }
+/* C: the schedule's third column */
+#schedrows td.gst { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-right: 8px; }
+#schedrows td.gst .muted { font-size: 13px; }
+</style>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="mkrow">
+    <div class="mkgrp" id="g-v"><span>Version</span>
+      <button id="v-before" data-v="before">Before</button>
+      <button id="v-b" data-v="b">In the round</button>
+    </div>
+  </div>
+  <div class="mkrow">
+    <div class="mkgrp" id="g-s"><span>Laptop</span>
+      <button id="s-here" data-s="here">The one that played rounds 1–6</button>
+      <button id="s-over" data-s="over">Same, started round 6 over by mistake</button>
+      <button id="s-new" data-s="new">A different one</button>
+    </div>
+    <div class="mkgrp" id="g-t"><span>Theme</span>
+      <button id="t-sys" data-t="">System</button><button id="t-light" data-t="light">Light</button><button id="t-dark" data-t="dark">Dark</button>
+    </div>
+    <div class="mkgrp" id="g-w"><span>Width</span>
+      <button id="w-lap" data-w="">Laptop</button><button id="w-phone" data-w="phone">Phone</button>
+    </div>
+  </div>
+  <div class="mknote" id="mknote"></div>
+</div>
+
+<div class="stage">
+  <div class="dev" id="dev">
+    <header class="rbar">
+      <h1>Online Winter Open 2026</h1>
+      <span class="sub">Room 4</span>
+      <span class="spacer"></span>
+    </header>
+    <div class="rstart">
+      <main id="picker">
+        <div>
+          <div class="rlabel">Round</div>
+          <div id="roundrows"></div>
+          <span class="muted" id="packetname"></span>
+        </div>
+        <div id="teamrow"></div>
+      </main>
+      <aside class="rside">
+        <div id="schedpanel">
+          <h2>This room’s schedule</h2>
+          <div class="tablewrap"><table id="schedrows"></table></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script>
+const TJ = 'Thomas Jefferson High School for Science and Technology (Alexandria, VA) A';
+const OP = 'Oak Park–River Forest';
+const SCHED = [
+  [1, 'Maple Grove A', 'Lakeside B'], [2, 'Riverside', TJ], [3, TJ, 'Hillcrest'], [4, 'Northfield A', 'Lycée Échirolles'],
+  [5, 'Hillcrest', 'St. John’s "A"'], [6, TJ, OP], [7, 'Lakeside B', 'Riverside'], [8, 'Northfield A', 'Maple Grove A'], [9, 'St. John’s "A"', 'Lycée Échirolles'],
+];
+const PLAYERS = {
+  [TJ]: ['Sean Murphy', 'Mateo Rossi', 'Mia Farouk', 'Theo Chen'], [OP]: ['Ana Patel', 'Kai Zhang', 'Leo Silva', 'Sam Lee'],
+  'Maple Grove A': ['Elena Park', 'Wei Lin', 'Noor Haddad', 'Ivy Cole'], 'Lakeside B': ['Omar Novak', 'June Okafor', 'Priya Duarte', 'Liam Ross'],
+  Riverside: ['Ava Kim', 'Jordan Ruiz', 'Ruth Cohen', 'Kai Mori'], Hillcrest: ['Zoë Ñúñez', 'Sean O’Brien Jr.', 'Mia Grant', 'Leo Hart'],
+  'Northfield A': ['Sam Diaz', 'Ana Weber', 'Theo Blum', 'June Vance'], 'Lycée Échirolles': ['Lucie Martin', 'Hugo Bernard', 'Inès Petit', 'Noé Robert'],
+  'St. John’s "A"': ['Grace Liu', 'Ben Adler', 'Maya Shah', 'Owen Price'],
+};
+const FINAL = { 1: [245, 150], 2: [190, 210], 3: [300, 95], 4: [280, 35], 5: [175, 220] };
+const LIVE = 6;
+// what qb-td holds: rounds 1-5 finished, round 6 uploaded halfway (question 10)
+const UPLOADS = { ...Object.fromEntries(Object.entries(FINAL).map(([n, [a, b]]) => [n, { sa: a, sb: b, at: 20 }])), 6: { sa: 70, sb: 100, at: 10 } };
+// what each laptop holds: games newest first; `same` = exported, identical to the upload
+const fin = (n, t) => [{ sa: FINAL[n][0], sb: FINAL[n][1], at: 20, same: true, started: t }];
+const PLAYED = { 1: fin(1, '9:05 AM'), 2: fin(2, '10:02 AM'), 3: fin(3, '10:58 AM'), 4: fin(4, '11:51 AM'), 5: fin(5, '12:40 PM') };
+const LOCAL = {
+  here: { ...PLAYED, 6: [{ sa: 95, sb: 130, at: 12, same: false, started: '1:32 PM' }] },
+  over: { ...PLAYED, 6: [{ sa: 10, sb: 0, at: 2, same: false, started: '2:14 PM' }, { sa: 95, sb: 130, at: 12, same: false, started: '1:32 PM' }] },
+  new: {},
+};
+const R6 = { here: { at: 12, where: 'laptop' }, over: { at: 12, where: 'laptop' }, new: { at: 10, where: 'upload' } };
+
+const NOTES = {
+  // (A and C were dropped 12/8; B is "In the round")
+  before: { over: 'Today. Every game this laptop ever started is listed; round 6 twice, with nothing to tell the two apart.', here: 'Today. Every game this laptop ever started is listed, exported or not, each with <b>Continue</b>. Round 6 is the only one not exported.',
+    new: 'Today. A different laptop has nothing listed: the round 6 game uploaded halfway can’t be picked up here.' },
+  a: { here: 'Only a game not finished is listed: this laptop’s round 6. Finished games leave the list (the TD can still reopen one from the hub).',
+    new: 'Nothing on this laptop, so the list shows the game uploaded halfway, from qb-td.' },
+  b: { here: 'Round 6 is on this laptop (question 12, not exported) and in qb-td from a halfway upload (question 10): both can be continued. Click rounds 1–5: finished games continue too, to correct them.',
+    over: 'The moderator pressed Start a new game on round 6 and read 2 questions. Nothing is lost: both games on this laptop and the upload are listed, each with the time it started.',
+    new: 'Nothing on this laptop: every round continues from what was uploaded.' },
+  c: { here: 'The schedule on the right gets a column: finished games show their score, the unfinished one <b>Continue</b>.',
+    new: 'Same column, filled from qb-td’s uploads.' },
+};
+
+let V = 'before', S = 'here', sel = LIVE, fresh = false;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (id) => document.getElementById(id);
+const game = (n) => SCHED.find((r) => r[0] === n);
+const stateOf = (n) => (FINAL[n] ? 'done' : n === LIVE ? 'part' : 'none');
+
+function roundsHtml() {
+  const btn = (n) => {
+    const st = V === 'b' && n <= 9 ? (UPLOADS[n] && UPLOADS[n].at >= 20 ? 'done' : UPLOADS[n] || (LOCAL[S][n] || []).length ? 'part' : 'none') : 'none';
+    return `<a href="#" class="rnd${n === LIVE ? ' live' : ''}${n === sel ? ' sel' : ''}${st !== 'none' ? ' ' + st : ''}" data-round="${n}" title="${n === LIVE ? 'The live round' : 'Round ' + n}">${n}</a>`;
+  };
+  let list = '';
+  const line = (n, extra) => { const g = game(n); return `<div><span class="muted">Round ${n}: ${esc(g[1])} vs ${esc(g[2])}${extra}</span><a href="#" data-go="${n}">Continue</a></div>`; };
+  if (V === 'before' && S !== 'new') list = [1, 2, 3, 4, 5, 6, ...(S === 'over' ? [6] : [])].map((n) => line(n, ' on this device')).join('');
+  if (V === 'a') list = line(6, S === 'here' ? ` · question ${R6.here.at}` : ` · uploaded at question ${R6.new.at}`);
+  return `<div class="rounds">${Array.from({ length: 11 }, (_, i) => btn(i + 1)).join('')}</div>${list ? `<div class="devgames">${list}</div>` : ''}`;
+}
+
+function startersHtml(g) {
+  const team = (t) => `<div class="lineup" data-side="${esc(t)}">
+      <h4><span class="lname"><button type="button" class="grip tgrip" title="Drag to the other side, or press to swap sides" aria-label="Swap sides">⋮⋮</button>${esc(t)}</span><span class="count">4 starting</span></h4>
+      <div class="plist">${PLAYERS[t].map((p) => `<div class="prow"><span class="grip" aria-hidden="true">⋮⋮</span><button type="button" class="p on" aria-pressed="true"><span class="box">✓</span>${esc(p)}</button></div>`).join('')}</div></div>`;
+  return `<div class="lineups">${team(g[1])}${team(g[2])}</div>`;
+}
+
+function teamHtml() {
+  const g = game(sel);
+  if (!g) return `<div class="muted">No game in Room 4 this round.</div>`;
+  const long = (g[1] + g[2]).length > 44;
+  const saved = V === 'b' && !fresh ? savedRows(sel) : [];
+  const match = `<div class="matchrow"><div class="grow"><div id="schedmatch"><div id="schedfrom">From the schedule · Round ${sel} in Room 4</div>
+      <div class="matchup${long ? ' long' : ''}"><span>${esc(g[1])}</span> <span class="vs">vs</span> <span>${esc(g[2])}</span></div></div></div>
+      ${saved.length ? '' : '<div class="matchlinks"><button class="linkbtn">Change teams</button></div>'}</div>`;
+  const back = V === 'b' && fresh && savedRows(sel).length ? ' <button class="linkbtn" data-back="1">Back</button>' : '';
+  if (!saved.length) return `${match}${startersHtml(g)}<div class="startrow"><button id="start" class="primary">Start game</button>${back}</div>`;
+  const many = saved.filter((r) => r.src === 'This laptop').length > 1;
+  return `${match}<div class="resume"><div class="saved">${saved.map((r, i) => `<div class="srow">
+      <span class="src">${r.src}${many && r.started ? `&nbsp;<span class="muted">· started ${r.started}</span>` : ''}</span>
+      <span class="sc"><b>${r.sa}</b> <span class="muted">–</span> <b>${r.sb}</b></span>
+      <span class="muted">${r.at >= 20 ? 'Final' : `Question ${r.at} of 20`}</span>
+      <span class="${r.src === 'This laptop' ? (r.same ? 'muted' : 'warntext') : 'muted'}">${r.src === 'This laptop' ? (r.same ? 'Exported' : 'Not exported') : ''}</span>
+      <span class="go"><button class="${i ? '' : 'primary'}" data-go="${sel}" data-src="${r.src}" data-at="${r.at}">Continue</button></span></div>`).join('')}</div>
+    <div class="row"><button class="linkbtn" data-fresh="1">Start a new game</button></div></div>`;
+}
+// what can be continued for round n: this laptop's games (newest first),
+// then the upload unless this laptop's newest game is exactly it
+function savedRows(n) {
+  const local = LOCAL[S][n] || [];
+  const rows = local.map((x) => ({ src: 'This laptop', ...x }));
+  const up = UPLOADS[n];
+  if (up && !local.some((x) => x.same)) rows.push({ src: 'Uploaded', ...up });
+  return rows;
+}
+
+function schedHtml() {
+  return '<tbody>' + SCHED.map(([n, a, b]) => {
+    let cell = '';
+    if (V === 'c') {
+      if (FINAL[n]) cell = `<span class="muted">${FINAL[n][0]}–${FINAL[n][1]}</span>`;
+      else if (n === LIVE) cell = `<a href="#" data-go="6" title="${S === 'here' ? `At question ${R6.here.at}` : `Uploaded at question ${R6.new.at}`}">Continue</a>`;
+    }
+    return `<tr${n === LIVE ? ' class="now"' : ' class="muted"'}><td class="roundcell">${n}</td><td class="name">${esc(a)} v ${esc(b)}</td>${V === 'c' ? `<td class="gst">${cell}</td>` : ''}</tr>`;
+  }).join('') + '</tbody>';
+}
+
+function draw() {
+  $('roundrows').innerHTML = roundsHtml();
+  $('packetname').textContent = sel <= 11 ? `Packet: Winter_Open_Round_${String(sel).padStart(2, '0')}.docx` : '';
+  $('teamrow').innerHTML = teamHtml();
+  $('schedrows').innerHTML = schedHtml();
+  $('mknote').innerHTML = NOTES[V][S];
+  for (const [g, k, v] of [['g-v', 'v', V], ['g-s', 's', S]]) document.querySelectorAll(`#${g} [data-${k}]`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[k] === v)));
+}
+function setTheme(t) {
+  if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+  document.querySelectorAll('#g-t [data-t]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+}
+function setWidth(w) {
+  $('dev').classList.toggle('phone', w === 'phone');
+  document.querySelectorAll('#g-w [data-w]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.w === w)));
+}
+const say = (t) => { $('toast').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { $('toast').textContent = ''; }, 3500); };
+
+document.addEventListener('click', (e) => {
+  const v = e.target.closest('[data-v]'); if (v) { V = v.dataset.v; sel = LIVE; fresh = false; draw(); return; }
+  const s = e.target.closest('[data-s]'); if (s) { S = s.dataset.s; fresh = false; draw(); return; }
+  const t = e.target.closest('[data-t]'); if (t) { setTheme(t.dataset.t); return; }
+  const w = e.target.closest('[data-w]'); if (w) { setWidth(w.dataset.w); return; }
+  const r = e.target.closest('[data-round]'); if (r) { e.preventDefault(); sel = Number(r.dataset.round); fresh = false; draw(); return; }
+  const f = e.target.closest('[data-fresh]'); if (f) { fresh = true; draw(); return; }
+  const go = e.target.closest('[data-go]');
+  if (go) { e.preventDefault(); const n = Number(go.dataset.go);
+    const at = Number(go.dataset.at || (R6[S] || {}).at); const src = go.dataset.src || (R6[S].where === 'upload' ? 'Uploaded' : 'This laptop');
+    say(at >= 20 ? `MODAQ opens round ${n}’s finished game (${src === 'Uploaded' ? 'the upload' : 'this laptop’s copy'}), to correct it and export again.`
+      : `MODAQ opens round ${n} at question ${at}, from ${src === 'Uploaded' ? 'the upload' : 'this laptop’s copy'}.`); return; }
+  if (e.target.closest('[data-back]')) { fresh = false; draw(); return; }
+  if (e.target.closest('#start')) say('MODAQ opens a new game.');
+});
+setTheme(''); setWidth(''); draw();
+</script>

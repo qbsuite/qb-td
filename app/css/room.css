@@ -75,8 +75,19 @@ a.rnd:hover { text-decoration: none; background: var(--hover-bg); }
   width: 5px; height: 5px; border-radius: 99px; background: var(--ok);
 }
 .rnd.off { color: var(--muted); box-shadow: none; }
-.devgames { display: grid; gap: 4px; margin-top: 10px; font-size: 14px; }
-.devgames .muted { margin-right: 6px; }
+/* a round's game: in and finished (✓), or played partway (a ring) */
+.rnd.done::before { content: "\2713"; position: absolute; bottom: 2px; right: 4px; font-size: 9px; font-weight: 600; color: var(--ok); }
+.rnd.part::before { content: ""; position: absolute; bottom: 5px; right: 5px; width: 5px; height: 5px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px var(--warn); }
+/* the round's saved games (read_main renderSaved): one line each, columns
+   lined up across them; narrow, each line wraps with Continue at its end */
+#savedgames { display: grid; gap: 14px; min-width: 0; }
+#savedgames[hidden], #backsaved[hidden] { display: none; }
+.saved { display: grid; grid-template-columns: repeat(5, max-content); column-gap: 18px; font-size: 14px; }
+.saved .srow { display: contents; }
+.saved .srow > span { display: flex; align-items: center; gap: 5px; padding: 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.saved .sc { font-size: 17px; font-variant-numeric: tabular-nums; }
+.saved .go button { min-width: 104px; }
+.saved .notout { color: var(--warn); }
 #packetname { display: block; font-size: 13px; margin-top: 10px; }
 
 /* the matchup, and the links that unlock or restore it */
@@ -172,6 +183,10 @@ a.rnd:hover { text-decoration: none; background: var(--hover-bg); }
 
 @media (max-width: 860px) {
   .rstart { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 20px 16px 40px; }
+  .saved { grid-template-columns: minmax(0, 1fr); }
+  .saved .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .saved .srow > span { padding: 0; border: 0; white-space: normal; }
+  .saved .go { margin-left: auto; }
   .rbar { padding: 8px 16px; }
   .rmsg { padding: 0 16px; }
 }

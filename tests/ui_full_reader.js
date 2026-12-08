@@ -482,8 +482,22 @@ const starterCols = (tab) => tab.js(`[...document.querySelectorAll('#starters .l
   team: l.dataset.side, count: l.querySelector('.count').textContent, none: l.querySelector('.count').classList.contains('none'),
   players: [...l.querySelectorAll('[data-player]')].map((b) => ({ name: b.dataset.player, on: b.classList.contains('on'),
     bench: !!b.querySelector('.bench'), pressed: b.getAttribute('aria-pressed') })) }))`);
-const devGames = (tab) => tab.js(`[...document.querySelectorAll('.devgames > div')].map((d) => ({ text: d.querySelector('.muted').textContent,
-  link: d.querySelector('a').textContent, href: d.querySelector('a').getAttribute('href') }))`);
+// the selected round's saved games (read_main renderSaved), one line each
+const savedLines = (tab) => tab.js(`document.querySelector('#savedgames').hidden ? [] : [...document.querySelectorAll('#savedgames .srow')].map((r) => ({
+  src: r.querySelector('.src').firstChild.textContent.trim(), text: r.innerText.replace(/\\s+/g, ' ').trim(),
+  primary: r.querySelector('.go button').classList.contains('primary') }))`);
+// Continue on line i: the game it opens (its g=)
+async function continueAt(tab, i) {
+  const done = tab.loaded();
+  await tab.js(`document.querySelectorAll('#savedgames [data-cont]')[${i}].click(), true`);
+  await done;
+  await tab.waitJs(`!!document.querySelector('#modaq .ms-CommandBar') || document.querySelector('#msg').textContent.length > 0`, 'the game from Continue', 20000);
+  return new URL(await tab.js('location.href')).searchParams.get('g');
+}
+// a round with saved games: Start a new game brings back the teams and Start
+async function startNew(tab) {
+  if (await tab.js(`!document.querySelector('#savedgames').hidden`)) await tab.click('#startnew');
+}
 
 async function startGame(tab) {
   await tab.click('#start');
@@ -992,11 +1006,12 @@ await section('R17', 'starting with other teams: the switch warning', async () =
     && tab.worker(m).includes('POST /b/:s/start?round=3'), [await tab.text('#game'), await mq.score(tab)]);
   // the scheduled teams on swapped sides are no switch
   await openRoom(tab, S3);
+  await startNew(tab); // round 3 has a game here now
   await tab.click('#changeteams');
   await tab.pick('#teama', g.b);
   await tab.pick('#teamb', g.a);
   d0 = tab.dialogs.length;
-  await startGame(tab); // the confirm that round 3 already has a game here is answered OK
+  await startGame(tab);
   ok('R17 the scheduled teams on swapped sides: no warning', !tab.dialogs.slice(d0).some((x) => x.message.startsWith('WARNING'))
     && (await tab.text('#game')) === `${g.b} vs ${g.a}`, tab.dialogs.slice(d0));
 });
@@ -1493,14 +1508,13 @@ await section('R33', 'the New game link during a game', async () => {
   await done;
   await tab.waitJs(`!document.querySelector('#teamrow').hidden`, 'the room link');
   ok('R33 New game opens the room link with the picker', !(await tab.js('location.search')).includes('&g=') && (await tab.shown('#picker')));
-  const dg = await devGames(tab);
-  ok('R33 this game is listed "on this device" with Continue', dg.length === 1 && dg[0].text === `Round 3: ${a} vs ${b} on this device`
-    && dg[0].link === 'Continue' && new URL(dg[0].href, PAGES).searchParams.get('g') === G2.id && new URL(dg[0].href, PAGES).searchParams.get('server') === BASE, dg);
-  const done2 = tab.loaded();
-  await tab.mouse('.devgames a');
-  await done2;
-  await tab.waitJs(`!!document.querySelector('#modaq .ms-CommandBar')`, 'the game from Continue');
-  ok('R30 Continue opens the game', (await tab.js('location.href')) === new URL(dg[0].href, PAGES).href && (await mq.at(tab)) === 4);
+  const sl = await savedLines(tab);
+  ok('R33 the round lists this game as "This laptop", at question 4, with Continue (the teams and Start wait behind Start a new game)',
+    sl.length >= 1 && sl[0].src === 'This laptop' && /Question 4\b/.test(sl[0].text) && sl[0].primary
+    && !(await tab.shown('#start')) && !(await tab.shown('#changeteams')) && (await tab.shown('#startnew')), sl);
+  const gid = await continueAt(tab, 0);
+  ok('R30 Continue opens the game (its game link, the same backend)', gid === G2.id && new URL(await tab.js('location.href')).searchParams.get('server') === BASE && (await mq.at(tab)) === 4);
+  void a; void b;
 });
 
 await section('R44', 'a stalled upload gives up after 45 s', async () => {
@@ -1599,6 +1613,43 @@ await section('R47', 're-exporting replaces the game', async () => {
   const yft = JSON.parse((await downloadFrom(hub, '#dlyft4')).bytes.toString('utf8'));
   const games = yft.objects[0].phases.flatMap((p) => p.rounds.flatMap((r) => r.matches));
   ok('R47 the YellowFruit .yft has the game once', games.length === 1, games.length);
+});
+
+await section('R51', 'a round\'s saved games: this laptop\'s, and the room\'s upload', async () => {
+  const mine = (k) => k.startsWith(`qbtdMeta:${G2.secret}:`) || k.startsWith(`qbtdGame:${G2.secret}:`);
+  const round3 = async () => { if (!(await roundButtons(tab)).find((x) => x.n === '3').sel) await tab.click('#roundrows [data-round="3"]'); };
+  await openRoom(tab, G2.secret);
+  await round3();
+  let sl = await savedLines(tab);
+  ok('R51 the game here is the room\'s upload, unchanged: one line, "This laptop", "Exported", "Question 4 of 20"',
+    sl.length === 1 && sl[0].src === 'This laptop' && /\bExported\b/.test(sl[0].text) && !/Not exported/.test(sl[0].text) && /Question 4 of 20/.test(sl[0].text), sl);
+  ok('R51 round 3\'s button carries the ring of a game played partway', /\bpart\b/.test(await tab.js(`document.querySelector('#roundrows [data-round="3"]').className`)));
+  // another laptop: this room's games off the device (kept, to put back)
+  const kept = Object.fromEntries(Object.entries(await tab.storage()).filter(([k]) => mine(k)));
+  await tab.js(`Object.keys(localStorage).filter((k) => k.startsWith(${q(`qbtdMeta:${G2.secret}:`)}) || k.startsWith(${q(`qbtdGame:${G2.secret}:`)})).forEach((k) => localStorage.removeItem(k)), true`);
+  try {
+    await openRoom(tab, G2.secret);
+    await round3();
+    sl = await savedLines(tab);
+    ok('R51 on another laptop: the upload alone, "Uploaded", "Question 4 of 20", its Continue filled', sl.length === 1 && sl[0].src === 'Uploaded'
+      && /Question 4 of 20/.test(sl[0].text) && sl[0].primary && !/xported/.test(sl[0].text), sl);
+    const m = tab.mark();
+    const gid = await continueAt(tab, 0);
+    ok('R51 Continue fetches the upload (GET /b/:s/game) and opens it where its moderator left it (question 2; it had reached 4)', /^up/.test(gid || '') && tab.worker(m).some((x) => x.startsWith('GET /b/:s/game?id='))
+      && (await mq.at(tab)) === 2, { gid, at: await mq.at(tab), reqs: tab.worker(m) });
+    const meta = JSON.parse((await tab.storage())[`qbtdMeta:${G2.secret}:${gid}`] || '{}');
+    const rs = (await call(`/b/${G2.secret}`)).body;
+    ok('R51 a game uploaded partway goes on from there: not finished, reached 4, its upload remembered, live when the room is',
+      !meta.fin && meta.fromUp === true && meta.reached === 4 && Number.isInteger(meta.upId) && meta.round === 3 && !!meta.rt === !!(rs && rs.rt), meta);
+    await sleep(2500); // the reader's check notes the game as its upload
+    await openRoom(tab, G2.secret);
+    await round3();
+    sl = await savedLines(tab);
+    ok('R51 back on the room link: it is now "This laptop", "Exported", in one line', sl.length === 1 && sl[0].src === 'This laptop' && /\bExported\b/.test(sl[0].text), sl);
+  } finally {
+    await tab.js(`Object.keys(localStorage).filter((k) => k.startsWith(${q(`qbtdMeta:${G2.secret}:`)}) || k.startsWith(${q(`qbtdGame:${G2.secret}:`)})).forEach((k) => localStorage.removeItem(k)), true`);
+    await tab.js(`(() => { const kept = ${JSON.stringify(JSON.stringify(kept))}; for (const [k, v] of Object.entries(JSON.parse(kept))) localStorage.setItem(k, v); return true; })()`);
+  }
 });
 
 /* ---------------------------------------------------------------------- */
@@ -2363,19 +2414,21 @@ await section('R29', 'a second game in the same round on this device', async () 
   hallIds.push(await startGame(tab));
   await openRoom(tab, HALL);
   const m = tab.mark();
+  ok('R29 the round with a game here shows it, with Start a new game in place of the teams and Start',
+    (await savedLines(tab)).length === 1 && !(await tab.shown('#start')) && !(await tab.shown('#starters')) && (await tab.shown('#startnew')));
+  await tab.click('#startnew');
+  ok('R29 Start a new game brings back the teams, Change teams, Start and Back',
+    (await tab.shown('#start')) && (await tab.shown('#starters')) && (await tab.shown('#changeteams')) && (await tab.shown('#backsaved')) && !(await tab.shown('#savedgames')));
+  await tab.click('#backsaved');
+  ok('R29 Back returns to the saved game, starting nothing', (await savedLines(tab)).length === 1 && !(await tab.shown('#start'))
+    && !tab.worker(m).some((x) => x.startsWith('POST')));
   const d0 = tab.dialogs.length;
-  tab.answers.push(false);
-  await tab.click('#start');
-  await until(() => tab.dialogs.length > d0, 'the question', 5000);
-  ok('R29 Start asks "round 3 already has a game on this device (A vs B). start a new one?"',
-    tab.dialogs[d0].type === 'confirm' && tab.dialogs[d0].message === `round 3 already has a game on this device (${HALLG.a} vs ${HALLG.b}). start a new one?`, tab.dialogs[d0]);
-  await sleep(300);
-  ok('R29 Cancel starts nothing', !(await tab.js(`document.body.classList.contains('reading')`)) && !tab.worker(m).some((x) => x.startsWith('POST')));
   for (let i = 0; i < 8; i++) {
     await openRoom(tab, HALL);
+    await startNew(tab);
     hallIds.push(await startGame(tab));
   }
-  ok('R29 OK starts a new game each time', new Set(hallIds).size === 9, hallIds);
+  ok('R29 Start a new game then Start starts a new game each time, asking nothing', new Set(hallIds).size === 9 && tab.dialogs.length === d0, hallIds);
   const keys = Object.keys(await tab.storage()).filter((k) => k.startsWith(`qbtdMeta:${HALL}:`));
   ok('R29 the device keeps the 8 newest games of the room', keys.length === 8 && !keys.includes(`qbtdMeta:${HALL}:${hallIds[0]}`), keys.length);
   await tab.goto(`${readUrl(HALL)}&g=${hallIds[0]}`);
@@ -2393,14 +2446,16 @@ await section('R29', 'a second game in the same round on this device', async () 
 
 await section('R30', 'the room link lists this device\'s games', async () => {
   await openRoom(tab, HALL);
-  let dg = await devGames(tab);
-  ok('R30 "Round 3: A vs B on this device" with Continue to the newest game of the round', dg.length === 1
-    && dg[0].text === `Round 3: ${HALLG.a} vs ${HALLG.b} on this device` && new URL(dg[0].href, PAGES).searchParams.get('g') === hallIds[8], dg);
+  let sl = await savedLines(tab);
+  ok('R30 the round lists each game kept here (8), newest first, "This laptop · started <time>", the newest one\'s Continue filled',
+    sl.length === 8 && sl.every((x) => x.src === 'This laptop' && /· started \d/.test(x.text) && /Not exported/.test(x.text)) && sl[0].primary && !sl[1].primary, sl.slice(0, 2));
+  ok('R30 Continue on the first line opens the newest game', (await continueAt(tab, 0)) === hallIds[8]);
   // a game whose saved MODAQ state is corrupt (a cleared or broken entry)
   await tab.js(`localStorage.setItem(${q(`qbtdGame:${HALL}:${hallIds[8]}`)}, '{not json'), true`);
   await openRoom(tab, HALL);
-  dg = await devGames(tab);
-  ok('R30 a game with a corrupt saved state is not listed (Continue goes to the next newest)', dg.length === 1 && new URL(dg[0].href, PAGES).searchParams.get('g') === hallIds[7], dg);
+  sl = await savedLines(tab);
+  ok('R30 a game with a corrupt saved state is not listed (the first line is the next newest)', sl.length === 7 && (await continueAt(tab, 0)) === hallIds[7], sl.length);
+  void HALLG;
   await tab.goto(`${readUrl(HALL)}&g=${hallIds[8]}`);
   await tab.waitJs(`document.querySelector('#msg').textContent.length > 0`, 'the corrupt game link');
   ok('R32 R30 its link: "game not on this device"', (await tab.text('#msg')) === 'game not on this device');
@@ -2451,8 +2506,9 @@ await section('R13', 'roster problems', async () => {
   await openRoom(tab, AUX1, '', 'msg');
   ok('R13 a roster MODAQ cannot read: "roster: <MODAQ\'s message>", in red', (await tab.text('#msg')) === 'roster: Registration is missing a teams field.' && (await red(tab, '#msg')),
     await tab.text('#msg'));
-  ok('R13 the round buttons and this device\'s games still show; no team row', (await roundButtons(tab)).length === 2 && (await devGames(tab)).length === 1
-    && !(await tab.shown('#teamrow')), await devGames(tab));
+  await tab.click('.rnd[data-round="1"]'); // its round, ringed
+  ok('R13 the round buttons and this device\'s game (with Continue) still show; no team row', (await roundButtons(tab)).length === 2 && (await savedLines(tab)).length === 1
+    && (await tab.shown('#savedgames [data-cont]')) && !(await tab.shown('#teamrow')), await savedLines(tab));
   await X.roster(JSON.stringify({ version: '2.1.1', objects: [{ type: 'Tournament', name: 'X', registrations: [] }] }));
   await openRoom(tab, AUX1, '', 'msg');
   ok('R13 a roster with no registrations: MODAQ\'s own message, "roster: Registration has no players"', (await tab.text('#msg')) === 'roster: Registration has no players'
@@ -2509,13 +2565,12 @@ await section('R30b', 'a game whose round lost its packet', async () => {
   try {
     await openRoom(tab, AUX1);
     const b = await roundButtons(tab);
-    ok('R10 R30 its round keeps a grey button, "No packet for round 1", not a link', mv.status === 200 && b[0].n === '1' && b[0].tag === 'SPAN' && b[0].off
+    ok('R10 R30 its round keeps a grey button, "No packet for round 1"', mv.status === 200 && b[0].n === '1' && b[0].off
       && b[0].title === 'No packet for round 1', b);
     await tab.click('#roundrows .rnd.off');
-    ok('R10 clicking it selects nothing', !(await roundButtons(tab))[0].sel && (await roundButtons(tab))[1].sel);
-    const dg = await devGames(tab);
-    ok('R30 and its game is still listed with Continue', dg.length === 1 && dg[0].text === 'Round 1: Alpha vs Beta on this device'
-      && new URL(dg[0].href, PAGES).searchParams.get('g') === auxGame, dg);
+    ok('R30 it can still be picked, for the game this device has of it', (await roundButtons(tab))[0].sel);
+    const sl = await savedLines(tab);
+    ok('R30 and its game is listed with Continue', sl.length === 1 && sl[0].src === 'This laptop' && (await continueAt(tab, 0)) === auxGame, sl);
   } finally { await call(`${X.A}/packets/move`, { method: 'POST', json: { from: 9, to: 1 } }); }
 });
 

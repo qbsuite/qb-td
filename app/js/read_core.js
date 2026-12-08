@@ -1092,6 +1092,45 @@ export function gameMetas(allKeys, get, secret) {
   return out.sort((x, y) => y.started - x.started);
 }
 
+/** The saved copies of round `round`'s game, for the room page's
+    Continue (read_main renderSaved): this device's games of that round,
+    newest first, then the room's upload of it — unless one of this
+    device's games is that very upload, unchanged since (meta.upId,
+    meta.clean). Only a reader upload can be continued (`game`): it carries
+    MODAQ's saved state.
+    metas: gameMetas (newest first). games: the room state's `games`
+    ({id, round, teams, score, progress?, game}). uploads: false in a test.
+    Each row: {src: 'device'|'upload', id, teams: [a, b], score: [sa, sb] |
+    null, at, of, final, clean}, and a device row its `started`. */
+export function savedGames(metas, games, round, { uploads = true } = {}) {
+  const local = (metas || []).filter((m) => m.round === round).map((m) => ({
+    src: 'device', id: m.id, teams: [m.a, m.b], started: m.started,
+    score: Array.isArray(m.sc) && m.sc.length === 2 ? m.sc : null,
+    // how far it got: the furthest question reached, else the one it is on
+    at: Math.max(Number.isInteger(m.reached) ? m.reached : 0, Number.isInteger(m.at) ? m.at : 0) || null,
+    of: Number.isInteger(m.of) ? m.of : null,
+    final: m.fin === true, clean: m.clean === true, upId: m.upId || null,
+  }));
+  const up = uploads ? (games || []).find((g) => g.round === round && g.game) : null;
+  const same = up && local.some((r) => r.upId === up.id && r.clean);
+  const rows = local.map(({ upId, ...r }) => r);
+  if (up && !same) {
+    const p = up.progress || null;
+    rows.push({ src: 'upload', id: up.id, teams: up.teams, score: Array.isArray(up.score) && up.score.length === 2 ? up.score : null,
+      at: p ? p.at : null, of: p ? p.of : null, final: !p || p.at >= p.of, clean: true });
+  }
+  return rows;
+}
+
+/** A round button's mark: 'done' when the room's game of that round is
+    in and finished, 'part' when one was played only partway (uploaded so,
+    or on this device), else ''. */
+export function roundMark(metas, games, round) {
+  const g = (games || []).find((x) => x.round === round);
+  if (g && (!g.progress || g.progress.at >= g.progress.of)) return 'done';
+  return g || (metas || []).some((m) => m.round === round) ? 'part' : '';
+}
+
 /** Storage keys of this room's oldest games beyond the newest `keep`
     (parsed packets make game states big enough to care about mobile
     quota). Other rooms' games are never touched. */

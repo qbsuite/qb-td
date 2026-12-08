@@ -1,7 +1,7 @@
 {
  "worker": {
-  "gzip": 77492,
-  "bytes": 314986,
+  "gzip": 76978,
+  "bytes": 311318,
   "inputs": {
    "app/engine/qbj.js": 7965,
    "app/engine/modaqfile.js": 4039,
@@ -11,11 +11,11 @@
    "app/engine/exportfile.js": 1270,
    "app/engine/schedule.js": 2703,
    "app/engine/brackets.js": 6476,
-   "worker/worker.js": 289158
+   "worker/worker.js": 285456
   }
  },
  "read": {
-  "sha256": "6f0b7c018373a5490e7a66bb054e34bd82a20c8b9e69cc84d387a5257a364002",
-  "bytes": 2367219
+  "sha256": "114355eb55db5d2b378ac178b52f34d3eec37fb4d3259982b6840f3dcc814315",
+  "bytes": 2373346
  }
 }

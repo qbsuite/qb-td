@@ -48,7 +48,7 @@ import * as hubgamesMod from '../app/js/hubgames.js';
 // roster straight into the embedded MODAQ.
 const { parseRegistration } = createRequire(import.meta.url)('modaq/src/qbj/QBJ.js');
 import { protestReport, protestsFromNotes, protestRows, projectUpheld, rulingKey, swingLines, qLabel, fileSummary } from '../app/js/protests.js';
-import { normalizePacket, groupTeams, pickTeams, orderPlayers, matchFilenames, combinedUpload, resolveGameFormat, PRESET_FORMATS, cleanOverrides, effectiveFormat, formatOverridesFrom, formatKey, DEFAULT_FORMAT, GAME_FORMAT_OPTIONS, parsePowersText, powersText, metaKey, gameKey, parseMeta, storeIntact, gameMetas, staleGameKeys, roundRows, normalizeTbPool, tbSelection, tbUsedIds, tbPanelRows, tbState, tbRecordAdd, tbAddedIds, tbNumbering, shownNumber, tbRemapMatch, readerInsertPoint, addCounts, replaceCheck, afterThrowOut, gameProgress, exportStatus, replaceQuestion, syncReserved, keepsThrownOut, heldBonusText, placeholderBonus, undoReplace, undoTop, readerUpload, tbRecord, tbProtests, tbResume, tbRebuild, PREF_FIELDS, readerPrefs, parsePrefs, storeWithPrefs, textHash } from '../app/js/read_core.js';
+import { normalizePacket, groupTeams, pickTeams, orderPlayers, matchFilenames, combinedUpload, resolveGameFormat, PRESET_FORMATS, cleanOverrides, effectiveFormat, formatOverridesFrom, formatKey, DEFAULT_FORMAT, GAME_FORMAT_OPTIONS, parsePowersText, powersText, metaKey, gameKey, parseMeta, storeIntact, gameMetas, staleGameKeys, roundRows, normalizeTbPool, tbSelection, tbUsedIds, tbPanelRows, tbState, tbRecordAdd, tbAddedIds, tbNumbering, shownNumber, tbRemapMatch, readerInsertPoint, addCounts, replaceCheck, afterThrowOut, gameProgress, exportStatus, replaceQuestion, syncReserved, keepsThrownOut, heldBonusText, placeholderBonus, undoReplace, undoTop, readerUpload, tbRecord, tbProtests, tbResume, tbRebuild, PREF_FIELDS, readerPrefs, parsePrefs, storeWithPrefs, textHash, savedGames, roundMark } from '../app/js/read_core.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -1070,6 +1070,39 @@ test('parsePowersText round-trips and rejects junk', () => {
 });
 
 const META = { a: 'Alpha', b: 'Beta', round: 4, packet: 'P4.json', t: 'Open', room: 'R1', started: 1000 };
+
+test('savedGames: this device first (newest first), then the upload, unless a game here is that upload unchanged', () => {
+  const metas = [
+    { id: 'g2', round: 6, a: 'A', b: 'B', started: 2, sc: [10, 0], at: 2, of: 20 },
+    { id: 'g1', round: 6, a: 'A', b: 'B', started: 1, sc: [95, 130], at: 12, of: 20, upId: 7, clean: false },
+    { id: 'g0', round: 5, a: 'C', b: 'D', started: 0, sc: [175, 220], at: 20, of: 20, fin: true, upId: 5, clean: true },
+  ];
+  const games = [
+    { id: 5, round: 5, teams: ['C', 'D'], score: [175, 220], game: true },
+    { id: 7, round: 6, teams: ['A', 'B'], score: [70, 100], progress: { at: 10, of: 20 }, game: true },
+    { id: 9, round: 4, teams: ['E', 'F'], score: [280, 35], game: false },
+  ];
+  const r6 = savedGames(metas, games, 6);
+  assert.deepEqual(r6.map((r) => [r.src, r.id]), [['device', 'g2'], ['device', 'g1'], ['upload', 7]]);
+  assert.deepEqual(r6[2], { src: 'upload', id: 7, teams: ['A', 'B'], score: [70, 100], at: 10, of: 20, final: false, clean: true });
+  // round 5's game here is its upload, unchanged: one line
+  assert.deepEqual(savedGames(metas, games, 5).map((r) => [r.src, r.final, r.clean]), [['device', true, true]]);
+  // a plain .qbj (no MODAQ state) can't be continued; a test lists no uploads
+  assert.deepEqual(savedGames(metas, games, 4), []);
+  assert.deepEqual(savedGames(metas, games, 6, { uploads: false }).map((r) => r.src), ['device', 'device']);
+  // another device: the upload alone
+  assert.deepEqual(savedGames([], games, 5).map((r) => [r.src, r.final]), [['upload', true]]);
+  // an older game kept no score: shown without one
+  assert.equal(savedGames([{ id: 'x', round: 3, a: 'A', b: 'B', started: 0 }], [], 3)[0].score, null);
+});
+
+test('roundMark: finished upload, partly played, or nothing', () => {
+  const games = [{ id: 1, round: 1, teams: ['A', 'B'], score: [1, 0], game: true }, { id: 2, round: 2, teams: ['A', 'B'], score: [1, 0], progress: { at: 10, of: 20 }, game: true }];
+  assert.equal(roundMark([], games, 1), 'done');
+  assert.equal(roundMark([], games, 2), 'part');
+  assert.equal(roundMark([{ round: 3 }], games, 3), 'part');
+  assert.equal(roundMark([], games, 4), '');
+});
 
 test('parseMeta accepts complete records only', () => {
   assert.deepEqual(parseMeta(JSON.stringify(META)), META);
