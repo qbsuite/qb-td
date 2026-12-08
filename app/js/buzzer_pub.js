@@ -8,6 +8,8 @@ import { pub } from './api.js';
 import { pickerHtml, wirePicker } from './newstats.js';
 import { demoRoom } from './buzzer_demo.js';
 import { joinRoom, beep, esc, shortNames, sound, orderHtml, soundHtml, wireSound, teamsHtml } from './buzzer_client.js';
+import { liveSheet, liveDetail, teamInitials } from '../engine/scoresheet.js';
+import { sheetHtml } from './sheetview.js';
 
 // a token lasts up to 12 hours: ask for a new one once it is 10 hours old
 const TOKEN_FRESH_MS = 10 * 60 * 60 * 1000;
@@ -51,7 +53,12 @@ let st = { live: false, players: [], buzz: null, list: [], pending: false };
 let wrong = false;
 let pressed = false; // this player pressed since the last Clear
 let been = false;    // this page has been in its room
-let tab = 'Room';     // what shows under the button: Room, Schedule or Settings
+let tab = 'Room';     // what shows under the button: Room, Scoresheet, Schedule or Settings
+// Where each tab was left, so going back to one finds it as it was:
+// {page, sheet}, each {top, end}: the page's scroll and the Scoresheet's
+// own, and whether it was at the bottom. `game`: which game the
+// Scoresheet's place belongs to.
+let spots = {};
 
 /** A room is its schedule room's bucket id; it has a buzzer when the
     token's reply listed it. */
@@ -147,12 +154,121 @@ function scoreHtml() {
   const at = Number.isInteger(s.tu) && s.tu > 0 && Number.isInteger(s.of) && s.of > 0;
   const bar = at ? `<span class="gbar"><i style="width:${Math.round(100 * Math.min(1, s.tu / s.of))}%"></i></span><span class="cyc">Cycle ${s.tu} of ${s.of}</span>` : '';
   const inner = `${team(s.a, 'a')}${pts(s.sa, 'a')}<span class="sep">–</span>${pts(s.sb, 'b')}${team(s.b, 'b')}${bar}`;
-  // the demo's game has no scoresheet to open
-  return st.score ? `<div class="bzscore">${inner}</div>` : `<button class="bzscore" data-bzsheet title="Scoresheet">${inner}</button>`;
+  // it opens the Scoresheet tab, when there is one
+  return roomSheet() ? `<button class="bzscore" data-bzsheet title="Scoresheet">${inner}</button>` : `<div class="bzscore">${inner}</div>`;
 }
 /** pubview.js calls this when its live scores change: only the score line
-    is redrawn, so a select or a press in progress is left alone. */
-export function scoresChanged() { put('score', scoreHtml()); }
+    (and the Scoresheet, when it is showing) is redrawn, so a select or a
+    press in progress is left alone. */
+export function scoresChanged() {
+  if (!panel.querySelector('.bzroom')) return;
+  put('score', scoreHtml());
+  put('tabs', tabsHtml());
+  if (tab === 'Scoresheet' && !roomSheet()) { tab = 'Room'; draw(); return; }
+  if (tab === 'Scoresheet') putPane(roomSheet());
+}
+
+/** The game in the player's room as a scoresheet by team (the public
+    page's live sheet, scoresheet.js liveRows), whether or not the score
+    line is hidden: {key, html}, or null when the room has no game being read. */
+// How the Scoresheet tab shows who buzzed (Settings: Scoresheet),
+// remembered on the device: a column for each team with the player's first
+// name beside the points (the default) or under them, or their initials, or
+// no one; or a column for each player (the detailed scoresheet's way),
+// headed by initials or by names on a slant.
+const SHEET_LOOKS = [['players', 'Player columns'], ['slant', 'Player columns (slanted names)'], ['after', 'Names beside points'], ['under', 'Names under points'],
+  ['initials', 'Initials beside points'], ['teams', 'Teams only']];
+const SHEET_DEFAULT = 'after';
+const sheetBy = {
+  get v() { try { const x = localStorage.getItem('qbtdBuzzerSheet'); return SHEET_LOOKS.some(([k]) => k === x) ? x : SHEET_DEFAULT; } catch (e) { return SHEET_DEFAULT; } },
+  set v(x) { try { if (x === SHEET_DEFAULT) localStorage.removeItem('qbtdBuzzerSheet'); else localStorage.setItem('qbtdBuzzerSheet', x); } catch (e) { /* private */ } },
+};
+/** Who buzzed, for the sheet by team: per row [a, b], each {text, title}.
+    First names are told apart within their own team only (each column is
+    one team's), as the buzzer's own short names are; initials are the
+    detailed scoresheet's. */
+function whoLabels(pl, look) {
+  const names = pl.p.map((team) => (look === 'initials' ? teamInitials(team) : shortNames(team)));
+  return pl.w.map((r) => r.map((k, ti) => (k === null || pl.p[ti][k] === undefined ? null
+    : { text: names[ti].get(pl.p[ti][k]) || pl.p[ti][k], title: pl.p[ti][k] })));
+}
+
+function roomSheet() {
+  const s = me.room == null ? null : st.score || (page.score ? page.score(me.room) : null);
+  if (!s || !s.a || !s.b || !Array.isArray(s.sh) || !s.sh.length) return null;
+  const of = s.of || 20;
+  // by player when the reader sent who played (an older reader page
+  // doesn't); by team otherwise
+  const look = sheetBy.v;
+  const byPlayer = look === 'players' || look === 'slant';
+  const detail = byPlayer ? liveDetail(s.sh, s.pl, [s.a, s.b], of) : null;
+  // slanted: each column headed by the player's first name (told apart
+  // within the team, as the buzzer does) rather than initials
+  if (detail && look === 'slant') for (const t of detail.teams) { const m = shortNames(t.players.map((p) => p.name)); for (const p of t.players) p.initials = m.get(p.name) || p.name; }
+  const named = !detail && !byPlayer && look !== 'teams' && s.pl && Array.isArray(s.pl.w) && s.pl.w.length === s.sh.length;
+  const sheet = detail || liveSheet(s.sh, [s.a, s.b], of, named ? whoLabels(s.pl, look) : null);
+  return { key: [me.room, s.round, s.a, s.b].join('|'),
+    html: `<div class="livesheet bzss${detail ? ' byplayer' : named ? ' nm-' + look : ''}">${sheetHtml(sheet, of, { bonusHead: 'Bonuses', slant: !!detail && look === 'slant' })}</div>` };
+}
+/** Put a tab's view under the button, at the place that tab was left.
+    The Scoresheet scrolls in the space under the tabs, so the button
+    stays where it is; it opens on its newest row, and a new game in the
+    room starts it there again. A place at the bottom stays at the bottom
+    as more comes in. */
+function putPane(view) {
+  // where the tab showing until now is, read before its view changes
+  note();
+  shown = tab;
+  let html = view;
+  if (tab === 'Scoresheet') {
+    html = view.html;
+    if (spots.game !== view.key) { spots.game = view.key; if (spots.Scoresheet) delete spots.Scoresheet.sheet; }
+  }
+  put('pane', `<div class="bzpane${tab === 'Scoresheet' ? ' ss' : ''}" role="tabpanel">${html}</div>`);
+  place();
+}
+/** Keep where the tab showing is scrolled to (also on closing the buzzer,
+    since a hidden page forgets it). */
+function note() {
+  if (!shown || !visible()) return;
+  const was = spots[shown] = spots[shown] || {};
+  const box = panel.querySelector('.bzpane.ss');
+  const pg = scroller();
+  if (box) was.sheet = { top: box.scrollTop, end: atEnd(box) };
+  // the page counts as at its bottom only when it scrolls at all: one
+  // that fits on the screen and then grows stays at its top
+  was.page = { top: pg.scrollTop, end: pg.scrollHeight > pg.clientHeight + 4 && atEnd(pg) };
+}
+/** Scroll the tab showing to where it was left (a tab not seen yet leaves
+    the page where it is). Also on opening the buzzer: a hidden page
+    forgets its scrolling. */
+function place() {
+  if (!visible()) return;
+  const at = spots[tab] || {};
+  const box = panel.querySelector('.bzpane.ss');
+  if (box) { fit(box); to(box, at.sheet || { end: true }); }
+  if (at.page) to(scroller(), at.page);
+}
+/** A scoresheet wider than the room it has (a phone, or a team of many)
+    is made smaller to fit, rather than scrolling sideways. */
+function fit(box) {
+  const t = box.querySelector('table.sx');
+  if (!t) return;
+  t.style.zoom = '';
+  const room = box.clientWidth;
+  if (!room) return;
+  // text and borders don't shrink in exact proportion: measure again
+  let z = 1;
+  for (let i = 0; i < 6 && t.getBoundingClientRect().width > room; i++) {
+    z = Math.floor(z * (room / t.getBoundingClientRect().width) * 1000 - 5) / 1000;
+    t.style.zoom = String(z);
+  }
+}
+let shown = null; // the tab putPane last showed
+const scroller = () => panel.closest('.bzsheet');
+const visible = () => { const pg = scroller(); return !!pg && !pg.hidden; };
+const atEnd = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+const to = (el, at) => { el.scrollTop = at.end ? el.scrollHeight : at.top; };
 
 // The room's view is in parts, each redrawn only when what it shows
 // changed: a room event or a score then leaves an open menu, a colour
@@ -186,6 +302,8 @@ function enter() {
   gen++;
   st = { live: false, players: [], buzz: null, list: [], pending: false };
   been = false;
+  spots = {};
+  shown = null;
   if (me.pw && me.team && me.name) {
     if (me.room == null) me.room = scheduledRoom(me.team);
     if (!hasBuzzer(me.room)) { const first = buzzerRooms()[0]; me.room = first ? first.id : null; }
@@ -208,6 +326,17 @@ function enter() {
     }
   }
   draw();
+}
+
+/** The tabs under the button. Scoresheet is there while the room has a
+    game being read; Schedule is marked when the next game is in another
+    room, since that is where the way there is. */
+function tabsHtml() {
+  const next = nextGame(teamRounds(me.team));
+  const elsewhere = !!(next && hasBuzzer(next.room) && next.room !== me.room);
+  const tabs = ['Room', ...(roomSheet() ? ['Scoresheet'] : []), 'Schedule', 'Settings'];
+  return `<div class="bztabs" role="tablist">${tabs.map((t) => `<button role="tab" data-tab="${t}" aria-selected="${tab === t}"${
+    t === 'Schedule' && elsewhere && tab !== t ? ' class="mark"' : ''}>${t}</button>`).join('')}</div>`;
 }
 
 function draw() {
@@ -239,16 +368,14 @@ function draw() {
   // the button comes back up when the buzzers reopen
   if (wasLook && !look) rose = Date.now();
   wasLook = look;
-  // the next game is in another room: the Schedule tab is marked, since
-  // that is where the way there is
-  const next = nextGame(teamRounds(me.team));
-  const elsewhere = !!(next && hasBuzzer(next.room) && next.room !== me.room);
-  const pane = tab === 'Schedule' ? schedHtml()
+  if (tab === 'Scoresheet' && !roomSheet()) tab = 'Room';
+  const pane = tab === 'Scoresheet' ? roomSheet() : tab === 'Schedule' ? schedHtml()
     : tab === 'Settings' ? `<div class="bzopts">
       ${[['click', 'Click buzzes on'], ['space', 'Space buzzes on']].map(([k, text]) => `<span class="bzwhen" role="group" aria-label="${text}">${text}
         <button data-when="press" data-how="${k}" aria-pressed="${when[k].v === 'press'}">Press</button><button data-when="release" data-how="${k}" aria-pressed="${when[k].v === 'release'}">Release</button></span>`).join('')}
       <span class="bzwhen" role="group" aria-label="Score">Score
         <button data-score="show" aria-pressed="${showScore.v}">Show</button><button data-score="hide" aria-pressed="${!showScore.v}">Hide</button></span>
+      <label class="bzanim">Scoresheet <select data-sheetby>${SHEET_LOOKS.map(([k, n]) => `<option value="${k}"${k === sheetBy.v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       ${soundHtml()}
       <label class="bzanim">Animation <select data-bzanim>${ANIMS.map((n) => `<option${n === anim.v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="bzanim">Button <select data-bzshape>${SHAPES.map((n) => `<option${n === shape.v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -271,9 +398,8 @@ function draw() {
     </button></div>`, true);
   put('down', !st.live && been ? '<div class="bzdown" role="status">Disconnected. Press to retry.</div>' : '');
   put('order', orderHtml(st.list, label));
-  put('tabs', `<div class="bztabs" role="tablist">${['Room', 'Schedule', 'Settings'].map((t) => `<button role="tab" data-tab="${t}" aria-selected="${tab === t}"${
-      t === 'Schedule' && elsewhere && tab !== t ? ' class="mark"' : ''}>${t}</button>`).join('')}</div>`);
-  put('pane', `<div class="bzpane" role="tabpanel">${pane}</div>`);
+  put('tabs', tabsHtml());
+  putPane(pane);
   animate(look);
 }
 
@@ -384,8 +510,8 @@ function wirePanel() {
     if (t.dataset.leave != null) { me = { pw: me.pw, tk: me.tk, rooms: me.rooms, at: me.at, region: me.region }; keep(); enter(); }
     else if (t.dataset.when) { when[t.dataset.how].v = t.dataset.when; draw(); }
     else if (t.dataset.score) { showScore.v = t.dataset.score === 'show'; draw(); }
-    // the score line opens the game's live scoresheet, as on the public page
-    else if (t.dataset.bzsheet != null && page.openSheet) page.openSheet(me.room, t);
+    // the score line opens the Scoresheet tab
+    else if (t.dataset.bzsheet != null) { tab = 'Scoresheet'; draw(); }
     else if (t.dataset.tab) { tab = t.dataset.tab; draw(); }
     // release: the click. press: only a keyboard's click (Enter on the button)
     else if (t.classList.contains('bzbtn') && (when.click.v === 'release' || e.detail === 0)) press(e.detail ? { x: e.clientX, y: e.clientY } : null);
@@ -407,6 +533,7 @@ function wirePanel() {
     // choosing an animation shows it on the button
     if (e.target.matches('[data-bzanim]')) { anim.v = e.target.value; fx = { name: anim.v, at: Date.now(), x: null, y: null, preview: true }; draw(); return; }
     if (e.target.matches('[data-bzshape]')) { shape.v = e.target.value; draw(); return; }
+    if (e.target.matches('[data-sheetby]')) { sheetBy.v = e.target.value; draw(); return; }
     if (e.target.matches('[data-bzcolors]')) { colors.v = e.target.value; paint(); draw(); return; }
     if (e.target.id !== 'bzroomsel') return;
     me.room = Number(e.target.value); keep(); enter();
@@ -439,7 +566,6 @@ function wirePanel() {
  *   region()      where the tournament's rooms are made (state.bzg)
  *   score(room)   the room's game being read, {a, b, sa, sb, tu, of, ...},
  *                 from the page's live scores; null when there is none
- *   openSheet(room, el)  opens that game's live scoresheet over the page
  * The first call builds the button and joins the remembered room; a later
  * one only redraws from the new data, and leaves a live connection alone.
  */
@@ -483,6 +609,8 @@ export function mountBuzzer(p) {
     try { me = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { me = {}; }
     demoPass();
     wirePanel();
+    // a turned phone or a resized window: the sheet fits again, in place
+    addEventListener('resize', () => { if (tab === 'Scoresheet') { note(); place(); } });
     paint();
     outdated();
     // a Buzzer button in the corner: the room opens over the page
@@ -495,10 +623,10 @@ export function mountBuzzer(p) {
     sheet.innerHTML = '<button class="bzclose" aria-label="Close">×</button>';
     sheet.append(panel);
     document.body.append(fab, sheet);
-    fab.onclick = () => { sheet.hidden = false; };
+    fab.onclick = () => { sheet.hidden = false; place(); };
     // a link with ?buzzer opens on the buzzer (the Tutorials page's demo link)
     if (new URLSearchParams(location.search).has('buzzer') && p.on()) sheet.hidden = false;
-    sheet.querySelector('.bzclose').onclick = () => { sheet.hidden = true; };
+    sheet.querySelector('.bzclose').onclick = () => { note(); sheet.hidden = true; };
     fab.hidden = !p.on();
     moved();
     enter();

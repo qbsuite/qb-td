@@ -26,7 +26,7 @@ import { decodeEntities } from '../app/engine/entities.js';
 import { categoryStats, categoryTeamStats, catPlayerLines, catTeamLines, catBreakdown, catCompare,
   categoryQuestionStats, questionLines, categoryQuestions, catOfEntry } from '../app/engine/cats.js';
 import { buzzSettings, buzzToken, sha256Hex, sha256HexJs, BUZZ_ITERS } from '../app/js/buzzkey.js';
-import { buildScoresheet, teamInitials, catTag, liveRows, liveSheet } from '../app/engine/scoresheet.js';
+import { buildScoresheet, teamInitials, catTag, liveRows, liveSheet, livePlayers, liveDetail } from '../app/engine/scoresheet.js';
 import { sheetHtml, exampleSheetHtml } from '../app/js/sheetview.js';
 import { buildSite, siteNames, setStandings, setCategories, setCatLines, setQuestionLines, setQuestionPlays, setBuzzNav, setPacketRows, setEarlierRows, setBuzzSummary, setQuestionTable, setBonusLines, setSlotPlays } from '../app/engine/setstats.js';
 import { setChanges, setVersions, rowsAsOf } from '../app/engine/setchanges.js';
@@ -4368,6 +4368,44 @@ test('live scoresheet: rows by team only, the question being read with its parts
   assert.deepEqual(liveRows(qbj, ['A', 'B'], 999).map((r) => r[3]), ['101', '100', null], 'once past, unchecked parts are missed');
 });
 
+test('live scoresheet by player: livePlayers beside liveRows puts back the detailed sheet, without categories', () => {
+  const P = (name) => ({ name });
+  const bz = (team, player, value) => ({ team: P(team), player: P(player), result: { value } });
+  const parts = (...x) => ({ parts: x.map((v) => ({ controlled_points: v })) });
+  // B is first in the upload; A's Cy comes in for Bo at question 3; Zed is
+  // on B's list but never in a lineup
+  const qbj = { match_teams: [
+    { team: P('B'), lineups: [{ first_question: 1, players: [P('Bea Ng'), P('Bob Ito')] }], match_players: [P('Bea Ng'), P('Bob Ito'), P('Zed Park')].map((x) => ({ player: x })) },
+    { team: P('A'), lineups: [{ first_question: 1, players: [P('Al Day'), P('Bo Fry')] }, { first_question: 3, players: [P('Al Day'), P('Cy Lee')] }] }],
+  match_questions: [
+    { question_number: 1, buzzes: [bz('A', 'Bo Fry', 15)], bonus: parts(10, 0, 10) },
+    { question_number: 2, buzzes: [bz('B', 'Bob Ito', -5), bz('A', 'Al Day', 10)], bonus: parts(10, 0, 0) },
+    { question_number: 3, buzzes: [bz('B', 'Bea Ng', 10)], bonus: parts(10, 10, 0) },
+    { question_number: 4, buzzes: [bz('A', 'Cy Lee', 10)], bonus: parts(10, 0, 0) }] };
+  const rows = liveRows(qbj, ['A', 'B'], 4);
+  const pl = livePlayers(qbj, ['A', 'B'], 4);
+  assert.deepEqual(pl.p, [['Al Day', 'Bo Fry', 'Cy Lee'], ['Bea Ng', 'Bob Ito', 'Zed Park']]);
+  assert.deepEqual(pl.l, [[[1, [0, 1]], [3, [0, 2]]], [[1, [0, 1]]]]);
+  assert.deepEqual(pl.w, [[1, null], [0, 1], [null, 0], [2, null]]);
+  const sh = liveDetail(rows, pl, ['A', 'B'], 20);
+  // the same as the detailed scoresheet of the upload, teams in A, B order
+  const full = buildScoresheet(qbj, null, 20);
+  const flip = (x) => [x[1], x[0]];
+  assert.deepEqual(sh.teams, flip(full.teams));
+  assert.deepEqual(sh.rows.map((r) => r.cells), full.rows.map((r) => flip(r.cells)));
+  assert.deepEqual(sh.rows.map((r) => r.out), full.rows.map((r) => flip(r.out)));
+  assert.deepEqual(sh.subs, [{ n: 3, team: 0, in: ['Cy Lee'], out: ['Bo Fry'] }]);
+  assert.deepEqual(sh.rows.map((r) => r.score), full.rows.map((r) => flip(r.score)));
+  assert.ok(sh.rows.every((r) => r.cat === null), 'no categories');
+  // the question being read: its parts not judged yet are dots, its score the room's
+  const now = liveDetail(liveRows(qbj, ['A', 'B'], 3), livePlayers(qbj, ['A', 'B'], 3), ['A', 'B']);
+  assert.deepEqual(now.rows[2].bonus, [null, [true, true, null]]);
+  assert.deepEqual(now.final, [55, 25]);
+  // rows and players from different moments don't go together
+  assert.equal(liveDetail(liveRows(qbj, ['A', 'B'], 4), livePlayers(qbj, ['A', 'B'], 3), ['A', 'B']), null);
+  assert.equal(liveDetail(rows, null, ['A', 'B']), null);
+});
+
 test('textHash: the same text the same, a change another', () => {
   assert.equal(textHash('{"a":1}'), textHash('{"a":1}'));
   assert.notEqual(textHash('{"a":1}'), textHash('{"a":2}'));
@@ -6663,6 +6701,9 @@ test('teamInitials: unique within a team', () => {
   assert.deepEqual([...m.values()], ['ESh', 'ESt', 'FR', 'Pl']);
   // the same initials on two teams are fine: each team is its own list
   assert.equal(teamInitials(['Ann Kim']).get('Ann Kim'), 'AK');
+  // alike past two more letters: a number, not a long run of the surname
+  assert.deepEqual([...teamInitials(['Elena Papadopoulou', 'Elena Papadopoulos', 'Marcus Bell']).values()], ['EP1', 'EP2', 'MB']);
+  assert.deepEqual([...teamInitials(['Ann Kimball', 'Ann Kimberly']).values()], ['AK1', 'AK2']);
 });
 
 test('catTag: subcategory initials, else the category\'s short form, else cut to four', () => {

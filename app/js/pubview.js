@@ -573,7 +573,6 @@ function mountBuzzer() {
     games: teamGames,
     liveRound,
     score: (room) => liveScores.get(room) || null,
-    openSheet: openLive,
   })).catch(() => { buzzerPub = null; }); // the page works without it; the next load tries again
 }
 

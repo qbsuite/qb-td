@@ -4,7 +4,8 @@
 // answers the same way a real room does ({live, players, buzz, list,
 // pending}, and the same whys: hello, pending, buzz, more, clear), so
 // the player's sheet runs unchanged, and adds the game's running score
-// (state.score, the shape a live room's score frame has).
+// (state.score, the shape a live room's score frame has, with its
+// scoresheet by team in sh and who buzzed in pl).
 //
 // The other players in the room are stand-ins. A moderator stand-in reads
 // 20 cycles. The stand-ins only buzz while the player has "Simulate other
@@ -32,14 +33,24 @@ export function demoRoom({ room, round, name, team, teams, on, others: simulate 
     live: true,
     players: [...others, { name, team }],
     buzz: null, list: [], pending: false,
-    score: teams.length === 2 ? { room, round, a: teams[0].name, b: teams[1].name, sa: 0, sb: 0, tu: 1, of: OF } : null,
+    score: teams.length === 2 ? { room, round, a: teams[0].name, b: teams[1].name, sa: 0, sb: 0, tu: 1, of: OF, sh: [],
+      // everyone in from the start (scoresheet.js livePlayers)
+      pl: { p: teams.map((t) => [...t.players]), l: teams.map((t) => [[1, t.players.map((x, k) => k)]]), w: [] } } : null,
   };
+  // the scoresheet's row for the cycle being read, as a live room carries
+  // it (scoresheet.js liveRows): [n, a, b, bonusA, bonusB, scoreA, scoreB]
+  const row = () => {
+    const s = state.score;
+    if (!s.sh.length || s.sh[s.sh.length - 1][0] !== s.tu) { s.sh.push([s.tu, null, null, null, null, s.sa, s.sb]); s.pl.w.push([null, null]); }
+    return s.sh[s.sh.length - 1];
+  };
+  if (state.score) row();
   let closed = false;
   let timers = [];
   let missed = null; // the team that missed this cycle's tossup, once
   const later = (ms, fn) => { const t = setTimeout(() => { timers = timers.filter((x) => x !== t); if (!closed) fn(); }, ms / SPEED); timers.push(t); };
   const stop = () => { timers.forEach(clearTimeout); timers = []; };
-  const tell = (why) => { if (!closed) on({ ...state, players: [...state.players], list: [...state.list], score: state.score && { ...state.score } }, why); };
+  const tell = (why) => { if (!closed) on({ ...state, players: [...state.players], list: [...state.list], score: state.score && { ...state.score, sh: state.score.sh.map((r) => [...r]), pl: { ...state.score.pl, w: state.score.pl.w.map((r) => [...r]) } } }, why); };
 
   // someone presses: the first locks the room at once and is named a
   // moment later; anyone after joins the order behind
@@ -64,8 +75,18 @@ export function demoRoom({ room, round, name, team, teams, on, others: simulate 
     if (missed && who.team === missed) { clear(); next(); return; }
     const right = Math.random() < 0.72;
     if (s) {
-      const k = s && who.team === s.a ? 'sa' : 'sb';
-      s[k] += right ? 10 + pick([0, 10, 10, 20, 20, 30]) : (s.tu <= OF && !missed ? -5 : 0);
+      const k = who.team === s.a ? 0 : 1;
+      const tu = right ? 10 : (s.tu <= OF && !missed ? -5 : 0);
+      // a tossup got earns its team the bonus: three parts, about half got
+      const bonus = right ? [0, 1, 2].map(() => (Math.random() < 0.55 ? '1' : '0')).join('') : null;
+      const pts = tu + (bonus ? 10 * bonus.split('1').length - 10 : 0);
+      s[k ? 'sb' : 'sa'] += pts;
+      const r = row();
+      r[1 + k] = (r[1 + k] ?? 0) + tu;
+      if (bonus) r[3 + k] = bonus;
+      const at = teams[k].players.indexOf(who.name);
+      s.pl.w[s.pl.w.length - 1][k] = at < 0 ? null : at;
+      r[5] = s.sa; r[6] = s.sb;
     }
     clear();
     if (right || missed) { next(); return; }
@@ -92,8 +113,9 @@ export function demoRoom({ room, round, name, team, teams, on, others: simulate 
     missed = null;
     const s = state.score;
     if (s) {
-      if (s.tu >= OF && s.sa !== s.sb) { later(4000, () => { s.sa = 0; s.sb = 0; s.tu = 1; tell('score'); open(); }); tell('score'); return; }
+      if (s.tu >= OF && s.sa !== s.sb) { later(4000, () => { s.sa = 0; s.sb = 0; s.tu = 1; s.sh = []; s.pl.w = []; row(); tell('score'); open(); }); tell('score'); return; }
       s.tu++;
+      row();
       tell('score');
     }
     later(900, () => open());

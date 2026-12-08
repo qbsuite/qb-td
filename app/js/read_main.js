@@ -34,7 +34,7 @@ import {
 import { gameProgress, exportStatus, textHash } from './read_core.js';
 import { tbBridge } from './tb_bridge.js';
 import { scoreLive } from './live_client.js';
-import { liveRows } from '../engine/scoresheet.js';
+import { liveRows, livePlayers } from '../engine/scoresheet.js';
 import { protestReport } from './protests.js';
 import { Tossup } from 'modaq/src/state/PacketState.js';
 import { toQBJString } from 'modaq/src/qbj/QBJ.js';
@@ -440,8 +440,10 @@ function watchUnsaved(id, meta) {
 // and each tossup or bonus part marked (tb_add_dialog.js onScore), marks
 // made within LIVE_GATHER_MS going together. Teams and points, and the
 // questions so far by team, the one being read included (scoresheet.js
-// liveRows: no players, no categories), for the public page's live
-// scoresheet. A game begun before live rooms, or without one, sends nothing.
+// liveRows, no categories), for the public page's live scoresheet; beside
+// them who played and who buzzed (livePlayers), for the buzzer's
+// scoresheet by player. A game begun before live rooms, or without one,
+// sends nothing.
 const LIVE_GATHER_MS = 300;
 let scorer = null;
 // (localStorage qbtdAutoExportMs shortens it for tests/ui_full_reader.js)
@@ -466,11 +468,17 @@ function watchScore(id, meta) {
     // MODAQ's teams are the game's two, in either order
     const ia = Array.isArray(names) && names[1] === meta.a ? 1 : 0;
     let sh = null;
+    let pl = null;
     try {
       const app = tbBridge.appState;
-      if (app) sh = liveRows(JSON.parse(toQBJString(app.game, app.game.packet.name ?? app.uiState.packetFilename, meta.round)), [meta.a, meta.b], n);
+      if (app) {
+        const qbj = JSON.parse(toQBJString(app.game, app.game.packet.name ?? app.uiState.packetFilename, meta.round));
+        sh = liveRows(qbj, [meta.a, meta.b], n);
+        // who buzzed, for the buzzer's scoresheet by player
+        try { pl = livePlayers(qbj, [meta.a, meta.b], n); } catch (e) { pl = null; }
+      }
     } catch (e) { sh = null; } // the score still goes
-    scorer.score({ round: meta.round, a: meta.a, b: meta.b, sa: score[ia], sb: score[1 - ia], tu: n, of, ...(sh ? { sh } : {}) });
+    scorer.score({ round: meta.round, a: meta.a, b: meta.b, sa: score[ia], sb: score[1 - ia], tu: n, of, ...(sh ? { sh } : {}), ...(sh && pl ? { pl } : {}) });
   };
   tbBridge.onScore = (x) => {
     // the score and the question reached, kept with the game for the room

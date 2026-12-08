@@ -65,7 +65,8 @@ export function catTag(cat) {
 
 /** Initials unique within one team: two players with the same initials
     both take more of the last name (Evan Shah, Emma Stone -> ESh, ESt);
-    a full tie takes a number. */
+    names still alike after two more letters (Elena Papadopoulou and
+    Elena Papadopoulos, or two Ann Kims) take a number instead: EP1, EP2. */
 export function teamInitials(names) {
   const parts = names.map((n) => String(n).trim().split(/\s+/).filter(Boolean));
   const tag = (p, k) => (p.length > 1
@@ -75,9 +76,9 @@ export function teamInitials(names) {
   names.forEach((name, i) => {
     const clash = (k) => parts.some((q, j) => j !== i && tag(q, k) === tag(parts[i], k));
     let k = 1;
-    while (k < 6 && clash(k)) k++;
+    while (k < 3 && clash(k)) k++;
     let t = tag(parts[i], k);
-    if (clash(k)) t += parts.slice(0, i + 1).filter((q) => tag(q, k) === tag(parts[i], k)).length;
+    if (clash(k)) t = tag(parts[i], 1) + parts.slice(0, i + 1).filter((q) => tag(q, k) === tag(parts[i], k)).length;
     out.set(name, t);
   });
   return out;
@@ -207,9 +208,10 @@ export function buildScoresheet(json, cats = null, regTossups = 20) {
  * only, [n, a, b, bonusA, bonusB, scoreA, scoreB]. a and b are the
  * team's tossup points on that question (null: it didn't buzz), its bonus
  * parts as '1'/'0' (null: not its bonus), and the score after it. No
- * players and no categories: it is shown to everyone while other rooms may
- * still be reading the packet. `teams`: [a, b], the order wanted; `upTo`:
- * the question being read (its row fills in as it is marked). On that row
+ * categories: it is shown to everyone while other rooms may still be
+ * reading the packet. Who buzzed travels beside it (livePlayers).
+ * `teams`: [a, b], the order wanted; `upTo`: the question being read (its
+ * row fills in as it is marked). On that row
  * an unchecked bonus part is '?', not '0': MODAQ can't tell a part missed
  * from one not judged yet until the moderator moves on.
  */
@@ -223,15 +225,77 @@ export function liveRows(json, teams, upTo) {
     .map((r) => [r.n, tu(r, o[0]), tu(r, o[1]), bo(r, o[0]), bo(r, o[1]), r.score[o[0]], r.score[o[1]]]);
 }
 
-/** liveRows as a scoresheet sheetview.js draws: one column per team. */
-export function liveSheet(rows, [a, b], regTossups = 20) {
-  // true got, false missed, null not judged yet
-  const parts = (s) => (s ? [...s].map((c) => (c === '?' ? null : c === '1')) : null);
+/**
+ * Who played in the game a live sheet (liveRows) is for, sent beside it:
+ *   p  each team's players, in the scoresheet's column order
+ *   l  each team's lineups, [[first question, [indexes into p]]], one
+ *      wherever who is in changed
+ *   w  for each of liveRows' rows, [a, b]: the index of the player who
+ *      buzzed for that team, or null
+ * Teams in the order `teams` asks for, as liveRows. Null without a sheet.
+ */
+export function livePlayers(json, teams, upTo) {
+  const sh = buildScoresheet(json, null, 999);
+  if (!sh) return null;
+  const o = sh.teams[0].name === teams[1] && sh.teams[1].name === teams[0] ? [1, 0] : [0, 1];
+  const rows = sh.rows.filter((r) => r.n <= upTo);
+  const who = (r, ti) => { const k = r.cells[ti].findIndex((v) => v !== null); return k < 0 ? null : k; };
+  const lineups = (ti) => {
+    const out = [];
+    let was = null;
+    for (const r of rows) {
+      const on = r.out[ti].flatMap((x, k) => (x ? [] : [k]));
+      if (on.join() !== was) { out.push([r.n, on]); was = on.join(); }
+    }
+    return out;
+  };
+  return { p: o.map((ti) => sh.teams[ti].players.map((x) => x.name)), l: o.map(lineups), w: rows.map((r) => [who(r, o[0]), who(r, o[1])]) };
+}
+
+// a live sheet's bonus parts: true got, false missed, null not judged yet
+const liveParts = (s) => (s ? [...s].map((c) => (c === '?' ? null : c === '1')) : null);
+
+/**
+ * liveRows and livePlayers together as the detailed scoresheet draws it
+ * (sheetview.js): a column per player, the lineups, the substitutions. It
+ * is put back together as a match qbj and read by buildScoresheet, the
+ * detailed scoresheet's own reader, with no categories; the bonus marks
+ * and the score are the room's own. Null when the two don't belong together.
+ */
+export function liveDetail(rows, pl, [a, b], regTossups = 20) {
+  if (!pl || !Array.isArray(pl.p) || !Array.isArray(pl.l) || !Array.isArray(pl.w) || pl.w.length !== rows.length || !rows.length) return null;
+  const names = [a, b];
+  const json = {
+    match_teams: [0, 1].map((ti) => ({
+      team: { name: names[ti] },
+      lineups: (pl.l[ti] || []).map(([first, on]) => ({ first_question: first, players: on.map((k) => ({ name: pl.p[ti][k] })) })),
+      match_players: (pl.p[ti] || []).map((name) => ({ player: { name } })),
+    })),
+    match_questions: rows.map((r, i) => ({
+      question_number: r[0],
+      buzzes: [0, 1].filter((ti) => r[1 + ti] !== null && pl.w[i][ti] !== null && pl.p[ti][pl.w[i][ti]] !== undefined)
+        .map((ti) => ({ team: { name: names[ti] }, player: { name: pl.p[ti][pl.w[i][ti]] }, result: { value: r[1 + ti] } })),
+    })),
+  };
+  const sh = buildScoresheet(json, null, regTossups);
+  if (!sh || sh.rows.length !== rows.length) return null;
+  sh.rows.forEach((row, i) => {
+    row.bonus = [liveParts(rows[i][3]), liveParts(rows[i][4])];
+    row.score = [rows[i][5], rows[i][6]];
+  });
+  sh.final = [rows[rows.length - 1][5], rows[rows.length - 1][6]];
+  return sh;
+}
+
+/** liveRows as a scoresheet sheetview.js draws: one column per team.
+    `who`, beside each row: [a, b], each {text, title} for the player who
+    buzzed (shown with the points), or null. */
+export function liveSheet(rows, [a, b], regTossups = 20, who = null) {
   const last = rows[rows.length - 1];
   return {
     teams: [a, b].map((name) => ({ name, players: [{ name, initials: 'TU' }] })),
-    rows: rows.map(([n, ta, tb, ba, bb, sa, sb]) => ({ n, ot: n > regTossups, cat: null, cells: [[ta], [tb]],
-      bonus: [parts(ba), parts(bb)], out: [[false], [false]], subs: [], score: [sa, sb] })),
+    rows: rows.map(([n, ta, tb, ba, bb, sa, sb], i) => ({ n, ot: n > regTossups, cat: null, cells: [[ta], [tb]],
+      bonus: [liveParts(ba), liveParts(bb)], out: [[false], [false]], subs: [], score: [sa, sb], ...(who && who[i] ? { who: who[i] } : {}) })),
     subs: [],
     final: last ? [last[5], last[6]] : [0, 0],
   };

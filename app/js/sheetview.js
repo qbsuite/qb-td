@@ -29,8 +29,10 @@ function subWords(sh, sub) {
   return `TU ${sub.n}: ${esc(sh.teams[sub.team].name)} ${bits.join(', ')}`;
 }
 // `bonusHead`: the bonus columns' heading; a live sheet, with room to
-// spare, spells it out (pubview.js drawLive)
-export function sheetHtml(sh, regTossups, { bonusHead = 'Bon' } = {}) {
+// spare, spells it out (pubview.js drawLive). `slant`: the player columns
+// are headed by their label (players[].initials) written on a slant, so a
+// whole name fits over a narrow column (the buzzer's Scoresheet tab).
+export function sheetHtml(sh, regTossups, { bonusHead = 'Bon', slant = false } = {}) {
   const cat = sh.rows.some((r) => r.cat);
   const lead = cat ? '<th></th><th></th>' : '<th></th>';
   const half = Math.floor(regTossups / 2) + 1;
@@ -40,10 +42,12 @@ export function sheetHtml(sh, regTossups, { bonusHead = 'Bon' } = {}) {
     const here = sh.subs.filter((x) => x.n === r.n);
     const changed = (ti, name) => here.some((x) => x.team === ti && (x.in.includes(name) || x.out.includes(name)));
     const cls = r.ot && !(sh.rows[i - 1] || {}).ot ? 'ot' : !r.ot && r.n === half ? 'half' : '';
+    // a live sheet by team can name who buzzed with the points (scoresheet.js liveSheet)
+    const who = (ti) => { const w = r.who && r.who[ti]; return w ? `<span class="who" title="${esc(w.title)}">${esc(w.text)}</span>` : ''; };
     const team = (t, ti) => t.players.map((p, k) => {
       const v = r.cells[ti][k];
       return `<td class="pl${k ? '' : ' t0'}${r.out[ti][k] ? ' out' : ''}${changed(ti, p.name) ? ' chg' : ''}"${
-        v !== null ? ` title="${esc(p.name + ' ' + pts(v))}"` : ''}>${v !== null ? `<b>${pts(v)}</b>` : ''}</td>`;
+        v !== null ? ` title="${esc(p.name + ' ' + pts(v))}"` : ''}>${v !== null ? `<b>${pts(v)}</b>${who(ti)}` : ''}</td>`;
     }).join('') + `<td class="bon">${r.bonus[ti] ? `<span class="m">${marks(r.bonus[ti])}</span>` : ''}</td>`;
     return `<tr${cls ? ` class="${cls}"` : ''}><td class="qn">${r.ot ? 'OT' : r.n}${here.length
       ? `<span class="sub" title="${here.map((x) => subWords(sh, x)).join('; ')}">\u21c4</span>` : ''}</td>${cat
@@ -52,8 +56,8 @@ export function sheetHtml(sh, regTossups, { bonusHead = 'Bon' } = {}) {
   }).join('');
   return `<div class="sxwrap"><div class="tablewrap"><table class="sx">
     <thead><tr>${lead}${sh.teams.map((t) => `<th class="tn t0" colspan="${t.players.length + 1}" title="${esc(t.name)}">${esc(t.name)}</th>`).join('')}<th></th></tr>
-    <tr>${lead}${sh.teams.map((t) => t.players.map((p, k) =>
-      `<th class="pl${k ? '' : ' t0'}" title="${esc(p.name)}">${esc(p.initials)}</th>`).join('') + `<th class="bon">${esc(bonusHead)}</th>`).join('')}<th class="qs">Score</th></tr></thead>
+    <tr${slant ? ` class="slant" style="--slant-ch:${Math.min(14, Math.max(...sh.teams.flatMap((t) => t.players.map((p) => String(p.initials).length)), bonusHead.length))}"` : ''}>${lead}${sh.teams.map((t) => t.players.map((p, k) =>
+      `<th class="pl${k ? '' : ' t0'}" title="${esc(p.name)}">${slant ? `<span>${esc(p.initials)}</span>` : esc(p.initials)}</th>`).join('') + `<th class="bon">${slant ? `<span>${esc(bonusHead)}</span>` : esc(bonusHead)}</th>`).join('')}<th class="qs">${slant ? '<span>Score</span>' : 'Score'}</th></tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr>${cat ? '<td></td><td></td>' : '<td></td>'}${sh.teams.map((t) => t.players.map((p, k) =>
       `<td class="pl${k ? '' : ' t0'}"></td>`).join('') + '<td class="bon"></td>').join('')}<td class="qs">${scoreText(sh.final)}</td></tr></tfoot>

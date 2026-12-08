@@ -84,14 +84,29 @@ viewer.got.length = 0;
 scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 30, sb: 10, tu: 3, of: 20, sh: [[1, 15, null, '101', null, 35, 0, 'Jane Player']] }));
 const badSheet = await viewer.wait((m) => m.t === 'score');
 ok('a sheet with anything more on a row is dropped, the score still goes', badSheet && !badSheet.sh, badSheet);
-scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 30, sb: 10, tu: 3, of: 20, sh }));
-await viewer.wait((m) => m.t === 'score' && m.sh);
+// beside it, who played and who buzzed (scoresheet.js livePlayers), for the buzzer's sheet by player
+const pl = { p: [['Ann Lee', 'Bo Ray'], ['Cy Dunn']], l: [[[1, [0, 1]]], [[1, [0]]]], w: [[0, null], [1, 0]] };
+viewer.got.length = 0;
+scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 30, sb: 10, tu: 3, of: 20, sh, pl }));
+const withPl = await viewer.wait((m) => m.t === 'score' && m.pl);
+ok('and who played and who buzzed, whole', withPl && JSON.stringify(withPl.pl) === JSON.stringify(pl) && JSON.stringify(withPl.sh) === JSON.stringify(sh), withPl);
+viewer.got.length = 0;
+scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 30, sb: 10, tu: 3, of: 20, sh, pl: { ...pl, w: [[0, null]] } }));
+const shortPl = await viewer.wait((m) => m.t === 'score');
+ok('players that don\'t match the rows are dropped, the sheet by team still goes', shortPl && !shortPl.pl && !!shortPl.sh, shortPl);
+viewer.got.length = 0;
+scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 30, sb: 10, tu: 3, of: 20, sh, pl: { ...pl, w: [[7, null], [1, 0]], q: 'the answer' } }));
+const oddPl = await viewer.wait((m) => m.t === 'score');
+ok('a buzzer past the team\'s list is no one, and nothing else rides along', oddPl && oddPl.pl && JSON.stringify(oddPl.pl.w) === '[[null,null],[1,0]]' && !('q' in oddPl.pl), oddPl);
+scorer.ws.send(JSON.stringify({ t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 30, sb: 10, tu: 3, of: 20, sh, pl }));
+await viewer.wait((m) => m.t === 'score' && m.pl);
 
 const late = join(slug, vw.token);
 await late.ready;
 const hello = await late.wait((m) => m.t === 'hello');
 ok('a viewer joining later gets the running score in its hello', hello && hello.scores.length === 1 && hello.scores[0].room === rooms[0].id, hello);
 ok('and the sheet so far', hello && JSON.stringify(hello.scores[0].sh) === JSON.stringify(sh), hello);
+ok('and who played', hello && JSON.stringify(hello.scores[0].pl) === JSON.stringify(pl), hello);
 ok('viewers never get the hub\'s notices', !viewer.got.some((m) => m.t === 'rev'));
 
 hub.got.length = 0;

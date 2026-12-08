@@ -12,6 +12,13 @@ Release Notes for 12/8/2026
 - Tutorials' Example Tournament has a Buzzer to try, with Simulate other buzzes.
 - Colors: Custom, with a color for Buzz, Buzzed and Locked.
 - Team and player names up to 120 characters work in buzzer rooms and live scores.
+- New Scoresheet tab: the room's game question by question, under the buzzer, while it is read. Tap the score to open it.
+- Settings: Scoresheet picks how buzzes show: names beside or under points, initials, player columns (initials or slanted names), or teams only.
+- The Scoresheet scrolls on its own and stays on the newest question; each tab keeps its place.
+- The scoresheet popup over the buzzer is gone.
+
+[ STATS ]
+- Scoresheet initials for near-identical names are numbered (EP1, EP2) instead of running long.
 
 [ LIVE HUB ]
 - Rooms with no game in the open round show their running score from the round before.

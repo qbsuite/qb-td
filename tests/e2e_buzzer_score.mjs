@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// e2e_buzzer_score.mjs — the running score on the buzzer's player sheet
-// (buzzer_pub.js scoreHtml, fed by pubview.js live scores), on the real
+// e2e_buzzer_score.mjs — the running score and the Scoresheet tab on the
+// buzzer's player sheet (buzzer_pub.js scoreHtml, roomSheet, fed by
+// pubview.js live scores), on the real
 // public page in headless Chrome, against two local dev Workers it starts
 // itself: the buzzer Worker (rooms and the tournament's live room) and the
 // qb-td Worker with live rooms on. Readers are stood in for by scorer
@@ -157,13 +158,91 @@ sc[1].score({ round: 1, a: 'Dogwood', b: 'Cedar', sa: 20, sb: 60, tu: 7, of: 20 
 l = await waitLine(cedar, (x) => x && x.a === 'Dogwood', 'swapped sides');
 ok('teams in the room\'s order, each score with its team, own team still bold', l && l.a === 'Dogwood' && l.sa === '20' && l.b === 'Cedar' && l.sb === '60' && l.me.join() === 'Cedar', l);
 
-// tapping the line opens the game's live scoresheet over the buzzer
+// the room's scoresheet: a Scoresheet tab while the reader sends one
+const tabs = (c) => c.js(`[...document.querySelectorAll('.bztabs [role=tab]')].map((t) => t.textContent).join()`);
+ok('a score with no scoresheet: no Scoresheet tab, the line opens nothing', (await tabs(alder)) === 'Room,Schedule,Settings'
+  && await alder.js(`!document.querySelector('button.bzscore')`), await tabs(alder));
+// 14 cycles by team: [n, a, b, bonusA, bonusB, scoreA, scoreB], the last one being read
+const SH = [];
+for (let n = 1, a = 0, b = 0; n <= 14; n++) {
+  const mine = n % 2 === 1;
+  a += mine ? 20 : 0; b += mine ? 0 : 20;
+  SH.push([n, mine ? 10 : null, mine ? null : 10, mine ? (n === 14 ? '1??' : '100') : null, mine ? null : '100', a, b]);
+}
+const sheetFrame = (upTo) => ({ round: 1, a: 'Alder', b: 'Birch', sa: SH[upTo - 1][5], sb: SH[upTo - 1][6], tu: upTo, of: 20, sh: SH.slice(0, upTo) });
+sc[0].score(sheetFrame(13));
+await alder.waitJs(`!!document.querySelector('.bztabs [data-tab="Scoresheet"]')`, 'the Scoresheet tab', 6000).catch(() => null);
+ok('the reader sends the scoresheet: a Scoresheet tab after Room', (await tabs(alder)) === 'Room,Scoresheet,Schedule,Settings', await tabs(alder));
+const pane = (c) => c.js(`(() => { const p = document.querySelector('.bzpane.ss'); if (!p) return null; const pg = document.querySelector('.bzsheet');
+  const rows = [...p.querySelectorAll('tbody tr')]; const lr = rows[rows.length - 1].getBoundingClientRect(), pr = p.getBoundingClientRect();
+  return { rows: rows.length, top: p.scrollTop, max: p.scrollHeight - p.clientHeight, lastIn: lr.bottom <= pr.bottom + 1, pageScrolls: pg.scrollHeight > pg.clientHeight + 1,
+    btn: Math.round(document.querySelector('.bzbtn').getBoundingClientRect().top), heads: [...p.querySelectorAll('th.tn')].map((x) => x.textContent).join() }; })()`);
+const btn0 = await alder.js(`Math.round(document.querySelector('.bzbtn').getBoundingClientRect().top)`);
+// tapping the line opens it
 await alder.click('.bzscore');
-const sheet = await alder.waitJs(`(() => { const s = document.querySelector('#livesheet'); if (!s) return null; const r = s.querySelector('.modal').getBoundingClientRect();
-  const top = document.elementFromPoint(r.left + r.width / 2, r.top + 10); return { on: s.contains(top), head: s.querySelector('h2').textContent }; })()`, 'the scoresheet', 5000).catch(() => null);
-ok('tapping the line opens the live scoresheet, over the buzzer', sheet && sheet.on && sheet.head.includes('Room 1'), sheet);
-await alder.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })), true`);
-ok('Escape closes it, the buzzer still open', await alder.js(`!document.querySelector('#livesheet') && !document.querySelector('.bzsheet').hidden`));
+let sp = await until(() => pane(alder), 'the Scoresheet', 5000).catch(() => null);
+ok('tapping the line opens the Scoresheet tab: the room\'s teams, a row a cycle', sp && sp.rows === 13 && sp.heads === 'Alder,Birch', sp);
+ok('the sheet scrolls in its own box: the page doesn\'t, the button stays where it was', sp && sp.max > 0 && !sp.pageScrolls && sp.btn === btn0, { sp, btn0 });
+ok('it opens on the newest row', sp && sp.top >= sp.max - 2 && sp.lastIn, sp);
+sc[0].score(sheetFrame(14));
+sp = await until(async () => { const x = await pane(alder); return x && x.rows === 14 ? x : null; }, 'row 14', 5000).catch(() => null);
+ok('a new cycle: at the bottom, it stays there', sp && sp.top >= sp.max - 2 && sp.lastIn, sp);
+await alder.js(`document.querySelector('.bzpane.ss').scrollTop = 25, true`);
+await alder.click('.bztabs [data-tab="Schedule"]');
+await alder.click('.bztabs [data-tab="Scoresheet"]');
+sp = await pane(alder);
+ok('scrolled back, to another tab and back: the place kept', sp && sp.top === 25, sp);
+ok('a reader that sends no players: the sheet by team, no names', await alder.js(`!document.querySelector('.bzss.byplayer') && !document.querySelector('.bzss [class*="nm-"], .bzss.nm-after') && !document.querySelector('.bzss .who')
+  && document.querySelectorAll('.bzpane.ss thead tr:last-child th.pl').length === 2`));
+
+// who played and who buzzed beside the rows (scoresheet.js livePlayers),
+// Alder's 4 and Birch's 4 with Alder P5 coming in for Alder P4 at question 9
+const PL = { p: [['Alder P1', 'Alder P2', 'Alder P3', 'Alder P4', 'Alder P5'], ['Birch P1', 'Birch P2', 'Birch P3', 'Birch P4']],
+  l: [[[1, [0, 1, 2, 3]], [9, [0, 1, 2, 4]]], [[1, [0, 1, 2, 3]]]], w: SH.map((r) => [r[1] !== null ? (r[0] >= 9 ? 4 : r[0] % 4) : null, r[2] !== null ? r[0] % 4 : null]) };
+sc[0].score({ ...sheetFrame(14), pl: PL });
+// Settings: Scoresheet, each look remembered on the device
+const sheetNow = () => alder.js(`(() => { const w = document.querySelector('.bzss'); const t = w.querySelector('table');
+  const row = (n) => [...t.querySelectorAll('tbody tr:nth-child(' + n + ') td.pl')].map((td) => td.textContent).join('|');
+  return { cls: w.className, heads: [...t.querySelectorAll('thead tr:last-child th')].map((x) => x.textContent).join(), r1: row(1), r2: row(2), r9: row(9),
+    title: (t.querySelector('tbody tr:nth-child(9) .who') || {}).title || null, kept: localStorage.getItem('qbtdBuzzerSheet') }; })()`);
+const look = async (v) => {
+  await alder.click('.bztabs [data-tab="Settings"]');
+  await alder.js(`(() => { const s = document.querySelector('[data-sheetby]'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  await alder.click('.bztabs [data-tab="Scoresheet"]');
+  return sheetNow();
+};
+// Alder P1..P4 share the first name "Alder": told apart as the buzzer does (Alder P2)
+let lk = await until(async () => { const x = await sheetNow(); return x.cls.includes('nm-after') ? x : null; }, 'the names', 6000).catch(() => null);
+ok('players sent: by default, the team sheet with the buzzer\'s name beside the points', lk && lk.heads === ',TU,Bonuses,TU,Bonuses,Score'
+  && lk.r1 === '10Alder P2|' && lk.r2 === '|10Birch P3' && lk.r9 === '10Alder P5|' && lk.title === 'Alder P5' && lk.kept === null, lk);
+await alder.click('.bztabs [data-tab="Settings"]');
+const looks = await alder.js(`[...document.querySelectorAll('[data-sheetby] option')].map((o) => o.textContent + (o.selected ? '*' : ''))`);
+ok('Settings: Scoresheet lists the six looks, Names beside points chosen',
+  JSON.stringify(looks) === JSON.stringify(['Player columns', 'Player columns (slanted names)', 'Names beside points*', 'Names under points', 'Initials beside points', 'Teams only']), looks);
+lk = await look('players');
+const byp = await alder.js(`(() => { const p = document.querySelector('.bzpane.ss'); const t = p && p.querySelector('.bzss.byplayer table'); if (!t) return null;
+  const r = t.getBoundingClientRect(); return { heads: [...t.querySelectorAll('thead tr:last-child th.pl')].map((x) => x.textContent).join(' '), zoom: Number(t.style.zoom || 1),
+    fits: r.right <= innerWidth + 0.5 && r.left >= -0.5 && p.scrollWidth <= p.clientWidth + 1, sub: !!t.querySelector('.qn .sub'), out: t.querySelectorAll('td.out').length,
+    p5: t.querySelector('tbody tr:nth-child(9) td.pl:nth-child(6)').textContent, team: [...t.querySelectorAll('th.tn')].map((x) => x.textContent).join() }; })()`);
+ok('Player columns: a column for each player, by initials, as the detailed scoresheet; remembered', byp && byp.heads === 'AP1 AP2 AP3 AP4 AP5 BP1 BP2 BP3 BP4' && byp.team === 'Alder,Birch' && lk.kept === 'players', { byp, lk });
+ok('the substitution marked and the player out hatched', byp && byp.sub && byp.out > 0, byp);
+ok('the buzz in its player\'s column (Alder P5, question 9 on)', byp && byp.p5 === '10', byp);
+ok('on a phone it is made smaller to fit, no sideways scroll', byp && byp.fits && byp.zoom < 1, byp);
+lk = await look('slant');
+const slant = await alder.js(`(() => { const t = document.querySelector('.bzss.byplayer table'); const tr = t && t.querySelector('thead tr.slant');
+  return tr ? { names: [...tr.querySelectorAll('th.pl > span')].map((x) => x.textContent).join(), turned: getComputedStyle(tr.querySelector('th.pl > span')).transform !== 'none',
+    fits: t.getBoundingClientRect().right <= innerWidth + 0.5 } : null; })()`);
+ok('Player columns (slanted names): each column headed by its player\'s name on a slant, still fitting',
+  slant && slant.names === 'Alder P1,Alder P2,Alder P3,Alder P4,Alder P5,Birch P1,Birch P2,Birch P3,Birch P4' && slant.turned && slant.fits && lk.kept === 'slant', { slant, lk });
+lk = await look('under');
+ok('Names under points: the same names, under', lk.cls.includes('nm-under') && lk.r9 === '10Alder P5|' && lk.kept === 'under', lk);
+lk = await look('initials');
+ok('Initials beside points: the detailed scoresheet\'s initials', lk.cls.includes('nm-initials') && lk.r1 === '10AP2|' && lk.r2 === '|10BP3' && lk.title === 'Alder P5', lk);
+lk = await look('teams');
+ok('Teams only: no names', !/nm-|byplayer/.test(lk.cls) && lk.r1 === '10|' && lk.kept === 'teams', lk);
+lk = await look('after');
+ok('Names beside points again: nothing kept (the default)', lk.cls.includes('nm-after') && lk.kept === null, lk);
+await alder.click('.bztabs [data-tab="Room"]');
 
 // Settings: Score Hide / Show, remembered on the device
 await alder.click('.bztabs [data-tab="Settings"]');
@@ -197,9 +276,15 @@ sc[0].score({ round: 1, a: 'Alder', b: 'Birch', sa: 210, sb: 215 });
 l = await waitLine(alder, (x) => x && x.sb === '215', 'a score with no cycle');
 ok('a score with no cycle shows the score alone', l && l.cyc === null && l.bar === null, l);
 
-// the game ends: the line goes
+// the game ends: the line goes, and the Scoresheet with it
+await alder.click('.bztabs [data-tab="Room"]');
+sc[0].score(sheetFrame(14));
+await alder.waitJs(`!!document.querySelector('.bztabs [data-tab="Scoresheet"]')`, 'the Scoresheet tab again', 6000).catch(() => null);
+await alder.click('.bztabs [data-tab="Scoresheet"]');
 sc[0].done(1);
 ok('the reader finishes the game: the line goes', !!(await until(async () => (await line(alder)) === null, 'the line to go', 6000).catch(() => false)));
+ok('and the Scoresheet tab, back on Room', !!(await until(async () => (await tabs(alder)) === 'Room,Schedule,Settings'
+  && await alder.js(`document.querySelector('.bztabs [aria-selected=true]').textContent === 'Room'`), 'Room', 4000).catch(() => false)), await tabs(alder));
 
 // round 2 in Room 1: new teams, a long name cut to fit a phone
 sc[0].score({ round: 2, a: LONG, b: 'Alder', sa: 10, sb: 0, tu: 2, of: 20 });

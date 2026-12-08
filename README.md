@@ -1628,8 +1628,12 @@ hold one WebSocket to it (app/js/live_client.js).
   tossup or a bonus part (about 4-5 a question; one a question would be
   the cheaper choice if this ever costs too much), with the questions so
   far by team (app/engine/scoresheet.js `liveRows`:
-  each team's tossup points, its bonus parts and the score after it; never
-  players, categories or question text); a finished game's upload ends it.
+  each team's tossup points, its bonus parts and the score after it), and
+  beside them who played and who buzzed (`livePlayers`: each team's
+  players, its lineups, and for each question the player who buzzed for
+  each team); never categories or question text. The room checks both
+  field by field and drops what doesn't fit (players that don't match the
+  rows go; the sheet by team still does). A finished game's upload ends it.
 - **On the pages.** A game in play shows its running score and a bar that
   fills as the questions go by, on the Now view, All rounds and a team's
   schedule; the whole game (an arrow on the Now view says so, since a
@@ -1638,6 +1642,14 @@ hold one WebSocket to it (app/js/live_client.js).
   filling in as the room moves on (unlike the finished game's scoresheet,
   which waits for the round and the buzzpoints password: this one has no
   players or categories). The hub shows the score and the question number.
+  A player on the buzzer has the same game in a Scoresheet tab under the
+  button while it is read, scrolling on its own and kept on the newest
+  question; its Settings pick how buzzes show (names beside or under the
+  points, initials, a column for each player headed by initials or by
+  slanted names, or teams only). The player columns are the detailed
+  scoresheet's own (`liveDetail` reads `livePlayers` back through
+  `buildScoresheet`, with no categories); a sheet too wide for the screen
+  is made smaller to fit.
 - **What it costs.** A connection is one Worker request plus a room
   request, and its close another room request; messages out are free,
   heartbeats are answered by Cloudflare without waking the room, and a

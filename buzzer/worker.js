@@ -380,9 +380,10 @@ export class BuzzRoom {
 //
 // Sockets, by tag: 'v' viewers, 't' the TD's hub, 's' a room's scorer
 // (its reader page, one game at a time).
-//   scorer -> room : {t:'score', round, a, b, sa, sb, tu, of, sh?}   at each new question and
+//   scorer -> room : {t:'score', round, a, b, sa, sb, tu, of, sh?, pl?}   at each new question and
 //                    each tossup or bonus part marked; sh: the questions so far, by team
-//                    (app/engine/scoresheet.js liveRows)
+//                    (app/engine/scoresheet.js liveRows); pl: who played and who buzzed on
+//                    each of them (livePlayers), for the buzzer's scoresheet by player
 //                    {t:'done', round}                          the game was uploaded
 //   any -> Cloudflare : 'hb' -> 'hb' (auto-response: never wakes the room)
 //   room -> v, t   : {t:'hello', scores}   on joining: [{room, round, a, b, sa, sb, tu, of}]
@@ -394,7 +395,7 @@ export class BuzzRoom {
 //   qb-td Worker -> room (its LIVEROOM binding, never the public URL):
 //                    POST {k:'pub', at?} | {k:'rev', room?, round?}
 //
-// Scores are only ever teams and points: no question text, players or
+// Scores are only ever teams, players and points: no question text or
 // categories, ever. The latest score of each room lives on its scorer's
 // socket attachment (free, and kept through hibernation); a long game's
 // sheet that won't fit the attachment's 2 KB is kept in memory instead,
@@ -443,11 +444,31 @@ function liveRowsOf(sh) {
   return out;
 }
 
+// Who played, beside a live sheet (scoresheet.js livePlayers), checked the
+// same way: {p: [[name]] x2, l: [[[n, [index]]]] x2, w: [[a, b] per sh row]}.
+const LIVE_PLAYERS = 30;
+function livePlayersOf(pl, sh) {
+  if (!sh || !pl || typeof pl !== 'object' || !Array.isArray(pl.p) || !Array.isArray(pl.l) || !Array.isArray(pl.w)) return null;
+  if (pl.p.length !== 2 || pl.l.length !== 2 || pl.w.length !== sh.length) return null;
+  const p = pl.p.map((t) => (Array.isArray(t) && t.length <= LIVE_PLAYERS && t.every((x) => typeof x === 'string' && x) ? t.map(nameMax) : null));
+  if (!p[0] || !p[1]) return null;
+  const at = (ti) => (v) => (Number.isInteger(v) && v >= 0 && v < p[ti].length ? v : null);
+  const l = pl.l.map((t, ti) => (Array.isArray(t) && t.length <= 60 && t.every((x) => Array.isArray(x) && x.length === 2 && Array.isArray(x[1]) && x[1].length <= LIVE_PLAYERS)
+    ? t.map(([n, on]) => [int(n, 1, 999) || 1, on.map(at(ti)).filter((k) => k !== null)]) : null));
+  if (!l[0] || !l[1]) return null;
+  const w = [];
+  for (const r of pl.w) {
+    if (!Array.isArray(r) || r.length !== 2) return null;
+    w.push([at(0)(r[0]), at(1)(r[1])]);
+  }
+  return { p, l, w };
+}
+
 export class LiveRoom {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
-    this.sheets = new Map(); // room -> sh too big for its attachment
+    this.sheets = new Map(); // room -> {[round]: {sh, pl}} too big for its attachment
     this.closes = undefined;
     this.day = null;      // UTC day the join count is for
     this.joins = null;    // viewer joins that day
@@ -466,8 +487,8 @@ export class LiveRoom {
     for (const ws of this.open('s')) {
       const a = this.att(ws);
       if (!a.score) continue;
-      const sh = a.score.sh || (this.sheets.get(a.room) || {})[a.score.round];
-      out.push({ room: a.room, ...a.score, ...(sh ? { sh } : {}) });
+      const held = a.score.sh ? null : (this.sheets.get(a.room) || {})[a.score.round];
+      out.push({ room: a.room, ...a.score, ...(held || {}) });
     }
     return out;
   }
@@ -547,15 +568,17 @@ export class LiveRoom {
     const score = { round: int(m.round, 1, 999), a: nameMax(m.a), b: nameMax(m.b), sa: int(m.sa, -9999, 99999), sb: int(m.sb, -9999, 99999), tu: int(m.tu, 0, 999), of: int(m.of, 0, 999) };
     if (!score.round || score.sa === null || score.sb === null) return;
     const sh = liveRowsOf(m.sh);
-    a.score = sh ? { ...score, sh } : score;
+    const pl = livePlayersOf(m.pl, sh);
+    const sheet = sh ? { sh, ...(pl ? { pl } : {}) } : {};
+    a.score = { ...score, ...sheet };
     this.sheets.delete(a.room);
     try { ws.serializeAttachment(a); } catch (e) {
       // too big with the sheet: the sheet waits in memory
       a.score = score;
       try { ws.serializeAttachment(a); } catch (e2) { return; }
-      if (sh) this.sheets.set(a.room, { [score.round]: sh });
+      if (sh) this.sheets.set(a.room, { [score.round]: sheet });
     }
-    this.fan({ t: 'score', room: a.room, ...score, ...(sh ? { sh } : {}) });
+    this.fan({ t: 'score', room: a.room, ...score, ...sheet });
   }
 
   webSocketClose(ws, code, reason) {

@@ -41,7 +41,8 @@ const room = await c.js(`({ room: document.querySelector('#bzroomsel option:chec
   teams: [...document.querySelectorAll('.bzcols b')].map((b) => b.textContent), line: document.querySelector('.bzscore')?.textContent.replace(/\\s+/g, ' ').trim() })`);
 ok('Ada of Stanford lands in Room A with Stanford and Berkeley', room.room === 'Room A' && room.me === 'Ada · Stanford' && room.teams.join() === 'Stanford,Berkeley', room);
 ok('the score line starts the game at 0–0, Cycle 1 of 20', /Stanford\s*0\s*–\s*0\s*Berkeley/.test(room.line) && room.line.endsWith('Cycle 1 of 20'), room.line);
-ok('the demo\'s line opens nothing (no scoresheet behind it)', await c.js(`document.querySelector('.bzscore').tagName === 'DIV'`));
+ok('the demo\'s game has a scoresheet: the line opens it, a Scoresheet tab after Room', await c.js(`document.querySelector('.bzscore').tagName === 'BUTTON'
+  && [...document.querySelectorAll('.bztabs [role=tab]')].map((t) => t.textContent).join() === 'Room,Scoresheet,Schedule,Settings'`));
 // by default nobody else buzzes: watch the order for anyone but Ada while cycles go by
 ok('"Simulate other buzzes" sits over the room\'s top line, not ticked', await c.js(`(() => { const b = document.querySelector('[data-bzsim]'); return !!b && !b.checked && b.closest('label').textContent.trim() === 'Simulate other buzzes'
   && b.getBoundingClientRect().bottom <= document.querySelector('.bztop').getBoundingClientRect().top && !document.querySelector('.bzpane [data-bzsim]'); })()`));
@@ -66,6 +67,20 @@ const locked = await c.waitJs(`(() => { const o = document.querySelector('.bzord
 ok('a stand-in buzzes: Locked, their name first', !!locked, locked);
 const cyc = await c.waitJs(`(() => { const m = /Cycle (\\d+) of 20/.exec(document.querySelector('.bzscore')?.textContent || ''); return m && Number(m[1]) >= ${quiet + 3} ? Number(m[1]) : null; })()`, 'cycles going by', 25000).catch(() => null);
 ok('the game goes on by itself, cycle after cycle', cyc >= quiet + 3, cyc);
+// the Scoresheet keeps up: a row a cycle, ending on the score line's score
+await c.click('.bzscore');
+// (read when the line and the sheet agree on the cycle: the room moves on at 8x)
+const sheet = await c.waitJs(`(() => { const p = document.querySelector('.bzpane.ss'); const l = document.querySelector('.bzscore'); if (!p || !l) return null;
+  const num = (x) => x.replace(/[()]/g, '').replace('\u2212', '-');
+  const m = /Cycle (\\d+) of/.exec(l.textContent); if (!m) return null; const cyc = Number(m[1]);
+  if (p.querySelectorAll('tbody tr').length !== cyc) return null;
+  return { sel: document.querySelector('.bztabs [aria-selected=true]').textContent, rows: p.querySelectorAll('tbody tr').length, cyc,
+    heads: [...p.querySelectorAll('th.tn')].map((x) => x.textContent).join(), total: num(p.querySelector('tfoot .qs').textContent),
+    line: num(document.querySelector('.bzscore .n.a').textContent + '\u2013' + document.querySelector('.bzscore .n.b').textContent),
+    marks: p.querySelectorAll('tbody td.pl b').length }; })()`, 'the Scoresheet', 8000).catch(() => null);
+ok('the line opens the Scoresheet: Stanford and Berkeley, a row a cycle, the score line\'s score at the bottom, the buzzes marked',
+  sheet && sheet.sel === 'Scoresheet' && sheet.heads === 'Stanford,Berkeley' && sheet.rows === sheet.cyc && sheet.total === sheet.line && sheet.marks >= 2, sheet);
+await c.click('.bztabs [data-tab="Room"]');
 
 // Custom colours: three pickers, the button takes them at once, kept on reload
 await c.click('.bztabs [data-tab="Settings"]');
