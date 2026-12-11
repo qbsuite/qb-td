@@ -8,7 +8,7 @@
 // The password is not the stats password: the TD sees it and copies it.
 //
 
-import { esc } from './api.js';
+import { esc, CODE_FIELD } from './api.js';
 
 let changing = false;   // the password field is open
 
@@ -40,7 +40,7 @@ function pwHtml(cfg) {
   if (!anyOn(cfg)) return '';
   if (!cfg.pw || changing) {
     return `<form class="row bzpwrow" id="bzpwform"><label class="row">Buzzer password
-      <input id="bztdpw" size="18" autocomplete="off" value="${esc(cfg.pw)}"></label>
+      <input id="bztdpw" ${CODE_FIELD} size="18" value="${esc(cfg.pw)}"></label>
       <button class="primary">Set password</button>${cfg.pw ? '<button type="button" id="bzpwcancel">Cancel</button>' : ''}</form>`;
   }
   return `<div class="row bzpwrow"><span>Buzzer password</span><code class="bzpwshow">${esc(cfg.pw)}</code>

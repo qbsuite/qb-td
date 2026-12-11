@@ -15,7 +15,7 @@
 // protests, settings, stats + export, uploads — and carries a notice
 // until setup is complete.
 
-import { API, pub, esc, fmtBytes, download } from './api.js';
+import { API, pub, esc, fmtBytes, download, CODE_FIELD } from './api.js';
 // Asked for first, though the hub needs them only through the files below
 // (packetsui.js, schededit.js): found there, they and entities.js were
 // the last modules a cold load waited for, and on a slow link they held up
@@ -856,13 +856,13 @@ function renderStatsSec(a, t, settings) {
     }
     if (statsUi.changing) {
       return `<div class="row"><label class="row">New password
-          <input id="statspw" type="password" placeholder="New password" size="18"></label>
+          <input id="statspw" ${CODE_FIELD} placeholder="New password" size="18"></label>
           <button id="pwset" class="primary">Save</button><button id="pwcancel">Cancel</button></div>
         <p class="muted" style="margin:6px 0 0">Viewers who unlocked with the old password will need to enter the new one.</p>`;
     }
     if (statsUi.want) {
       return `<div class="row"><label class="row">Password
-          <input id="statspw" type="password" placeholder="Choose a password" size="18"></label>
+          <input id="statspw" ${CODE_FIELD} placeholder="Choose a password" size="18"></label>
           <button id="pwset" class="primary">Set password</button><button id="pwcancel">Cancel</button></div>
         <p style="margin:6px 0 0">Please set a password to turn on ${WHAT[statsUi.want]}. Viewers will enter it to see them.</p>`;
     }

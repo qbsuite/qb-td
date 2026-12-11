@@ -12,12 +12,12 @@
 // the cron has published them and the file has deployed (a minute or
 // so behind a moderator's upload).
 
-import { pub, esc, usingStaticData, usingArchive, LIVE, download, API } from './api.js';
+import { pub, esc, usingStaticData, usingArchive, LIVE, download, API, CODE_FIELD } from './api.js';
 import { parseRoster, rosterNameMap, resultOf } from '../engine/qbj.js';
 import { readGames } from '../engine/games.js';
 import { dedupeMatches } from '../engine/stats.js';
 import { buildReport, reportData } from '../engine/report.js';
-import { mountReport, reportPlace } from './reportframe.js';
+import { mountReport, reportPlace, reportEntry } from './reportframe.js';
 import { comfortScroll } from './place.js';
 import { viewsHtml, chipsHtml, pickerHtml, wirePicker, catChipsHtml, fx, newIds, goLink, rk, markTags,
   newIndividuals, secHead, newTeams, newPlayers, newRounds, fitTables, catHead, lineCells,
@@ -699,38 +699,31 @@ function wireNameTips(box) {
 }
 
 // A played game's score opens its box score in Stats, in the layout the
-// reader last picked, marked, with a link back to the schedule where it
-// was left (scroll, and how far each table was scrolled sideways).
-let schedPlace = null;
+// reader last picked, marked, with a link back to the schedule: the
+// browser's Back, which returns it as it was left (scroll, and how far
+// each table was scrolled sideways).
 let pendingGame = null; // New layout: {round, a, b} to open at
-// `at`: where the schedule was when the game was picked (its scoresheet
-// popup keeps it), for Back to Schedule
-const schedAt = () => ({ y: window.scrollY, x: [...document.querySelectorAll('#schedout .tablewrap')].map((w) => w.scrollLeft) });
-function openGame(key, at = null) {
+function openGame(key) {
   const [round, a, b] = key.split('|').map((x) => decodeURIComponent(x));
-  schedPlace = at || schedAt();
   if (!statsLayout) statsLayout = readPref(STATS_LAYOUT_KEY) === 'new' ? 'new' : 'classic';
   const game = { round: Number(round), a, b };
-  if (statsLayout === 'new') {
-    statsSec = 'games';
-    pendingGame = game;
-    newBack = [{ sec: 'schedule', y: 0 }];
-  } else {
-    const rd = reportData(statsOpts());
-    const g = rd.games.find((x) => sameGame(x, game));
-    pendingPlace = g ? { page: 'games', anchor: g.anchor, marked: true, back: 'Schedule' } : { page: 'games', anchor: 'games-Round-' + round };
-  }
-  setTab('stats');
+  navigate(() => {
+    if (statsLayout === 'new') {
+      statsSec = 'games';
+      pendingGame = game;
+      newFrom = 'schedule';
+    } else {
+      const rd = reportData(statsOpts());
+      const g = rd.games.find((x) => sameGame(x, game));
+      pendingPlace = g ? { page: 'games', anchor: g.anchor, marked: true, from: 'schedule' }
+        : { page: 'games', anchor: 'games-Round-' + round, from: 'schedule' };
+    }
+    tab = 'stats';
+    render();
+  });
 }
 const sameGame = (x, { round, a, b }) => x.round === round
   && x.teams.length === 2 && x.teams.some((t) => t.name === a) && x.teams.some((t) => t.name === b);
-function backToSchedule() {
-  const at = schedPlace;
-  setTab('schedule');
-  if (!at) return;
-  document.querySelectorAll('#schedout .tablewrap').forEach((w, i) => { if (at.x[i]) w.scrollLeft = at.x[i]; });
-  window.scrollTo(0, at.y);
-}
 
 /* ---------- buzzpoints tab ---------- */
 
@@ -1014,7 +1007,7 @@ function renderBuzz(box) {
   if (!state.buzz) { box.innerHTML = '<div class="muted">Not enabled</div>'; return; }
   if (!buzzStored()) {
     box.innerHTML = `<div class="row">
-      <input id="buzzpw" type="password" placeholder="Password">
+      <input id="buzzpw" ${CODE_FIELD} placeholder="Password">
       <button id="buzzgo" class="primary">View</button>
     </div>`;
     $('buzzgo').onclick = () => tryBuzzKey($('buzzpw').value);
@@ -1193,13 +1186,19 @@ const sheetsShown = () => readPref(SHEETS_KEY) !== 'off';
 let standView = null;      // New layout, pools: 'table' | 'grid', for every pool at once
 let statsLayout = null;    // 'classic' | 'new'
 let statsSec = 'standings'; // New layout: a NEW_SECS key
-let unmountReport = null;
+let report = null;      // the Classic report mounted (reportframe.js mountReport)
+let reportStart = null; // the place it opened at, its history entry until it says where it is
+let pendingGo = null;   // {place, y}: a history entry to show in the report
 const NEW_SECS = [['standings', 'Standings'], ['individuals', 'Individuals'], ['games', 'Scoreboard'],
   ['teams', 'Teams'], ['players', 'Players'], ['rounds', 'Rounds']];
-let newMark = null; // the id a followed link landed on (marked)
-// {sec, y, mark}: the places links were followed from, latest last. Back
-// returns to the latest as it was, its own mark and Back link included.
-let newBack = [];
+// What a followed link landed on, marked: its data-at, the id it shares
+// with the Classic layout (so a history entry opens in either), and the
+// page it was followed from when that was another (a Classic page key, or
+// schedule), for the link back. goId: the New id just followed to, read
+// for its data-at once drawn.
+let newAt = null;
+let newFrom = null;
+let goId = null;
 // the number column each sortable table is ordered by (newstats.js sortTables)
 const statSorts = new Map();
 
@@ -1392,7 +1391,7 @@ function sheetToggle() {
   if (!state.scoresheets) return '';
   const open = Boolean(buzzStored());
   return `<span class="sxtoggle">${!open && sheetAsk
-    ? `<input id="sheetpw" type="password" placeholder="Password" size="12" aria-label="Detailed scoresheet password">
+    ? `<input id="sheetpw" ${CODE_FIELD} placeholder="Password" size="12" aria-label="Detailed scoresheet password">
        <button id="sheetgo" class="small primary">View</button>` : ''}${sheetSwitch(open && sheetsShown(), !open)}</span>`;
 }
 // The switch's handlers, for whichever layout drew it. A redraw remounts
@@ -1548,19 +1547,24 @@ function newGames(rd, ids, vals) {
 // one, and New's sections carry Classic's ids (data-at).
 const PAGE_SEC = { standings: 'standings', individuals: 'individuals', games: 'games',
   teamdetail: 'teams', playerdetail: 'players', rounds: 'rounds' };
-let pendingPlace = null; // {page, anchor}: where the layout switch was made
+const SEC_PAGE = Object.fromEntries(Object.entries(PAGE_SEC).map(([k, v]) => [v, k]));
+// {page, anchor, marked, from}: where to open the report, or New's section
+// (a layout switch, a game from the schedule, a redraw, a history entry)
+let pendingPlace = null;
 
 function newPlace(box) {
-  const page = Object.keys(PAGE_SEC).find((k) => PAGE_SEC[k] === statsSec) || 'standings';
-  const mark = box && box.querySelector('.nmark[data-at]');
-  if (mark) return { page, anchor: mark.dataset.at, marked: true };
+  const page = SEC_PAGE[statsSec] || 'standings';
+  const from = newFrom ? { from: newFrom } : {};
+  if (newAt) return { page, anchor: newAt, marked: true, ...from };
   let anchor = null;
   for (const el of (box ? box.querySelectorAll('[data-at]') : [])) {
     if (el.getBoundingClientRect().top > 80) break;
     anchor = el.dataset.at;
   }
-  return { page, anchor };
+  return { page, anchor, ...from };
 }
+// the link back's words: the page a link was followed from
+const fromLabel = (f) => (f === 'schedule' ? 'Schedule' : (NEW_SECS.find(([k]) => k === PAGE_SEC[f]) || [])[1]);
 
 let refitTimer = null;
 window.addEventListener('resize', () => {
@@ -1579,7 +1583,9 @@ function renderNewStats(box) {
   if (!standView) standView = readPref(STAND_VIEW_KEY) === 'grid' ? 'grid' : 'table';
   if (pendingGame && stages.length) {
     const st = pickStage(stages, false);
-    if (st !== 'combined' && !stages.find((x) => x.name === st).own.includes(pendingGame.round)) {
+    // (a stage with no rounds of its own, the pools alone, has every game)
+    const stOwn = st !== 'combined' && stages.find((x) => x.name === st).own;
+    if (stOwn && !stOwn.includes(pendingGame.round)) {
       statStage = (stages.find((x) => x.own && x.own.includes(pendingGame.round)) || { name: 'combined' }).name;
     }
   }
@@ -1588,11 +1594,11 @@ function renderNewStats(box) {
   const rd = own ? reportData({ name: state.name, matches: dedupeMatches(matches).filter((m) => own.includes(m.round)),
     roster, settings, schedule }) : all;
   const ids = newIds(rd);
-  let opened = null;
+  let opened = false;
   if (pendingGame) {
     const g = rd.games.find((x) => sameGame(x, pendingGame));
-    newMark = g ? ids.game(g.id) : ids.round(pendingGame.round);
-    opened = newMark;
+    goId = g ? ids.game(g.id) : ids.round(pendingGame.round);
+    opened = true;
     pendingGame = null;
   }
   const vals = rd.vals.filter((v) => v !== 0);
@@ -1611,44 +1617,44 @@ function renderNewStats(box) {
   wireSheetToggle();
   fitTables(box);
   sizeSheetGames(box);
-  // a followed link: mark where it landed, with the way back (a round's
-  // heading gets only the way back)
-  const el = newMark && document.getElementById(newMark);
+  // a followed link: mark where it landed, with the way back to the page
+  // it came from (a round's heading gets only the way back)
+  if (goId) {
+    const to = document.getElementById(goId);
+    newAt = (to && to.dataset.at) || null;
+    goId = null;
+  }
+  const el = newAt && [...box.querySelectorAll('[data-at]')].find((x) => x.dataset.at === newAt);
   if (el) {
     const sec = el.classList.contains('nsec');
     if (sec) el.classList.add('nmark');
-    const from = newBack[newBack.length - 1];
-    if (from) {
-      const label = from.sec === 'schedule' ? 'Schedule' : (NEW_SECS.find(([k]) => k === from.sec) || [])[1];
+    if (newFrom) {
       (sec ? el.querySelector('.nhead') : el).insertAdjacentHTML('beforeend',
-        ` <a href="#" class="nback" data-back="1">← Back to ${esc(label || 'the last page')}</a>`);
+        ` <a href="#" class="nback" data-back="1">← Back to ${esc(fromLabel(newFrom) || 'the last page')}</a>`);
     }
   }
   if (opened && el) comfortScroll(el);
   if (pendingPlace) {
     const at = pendingPlace.anchor && [...box.querySelectorAll('[data-at]')].find((x) => x.dataset.at === pendingPlace.anchor);
-    if (at && pendingPlace.marked && at.classList.contains('nsec')) at.classList.add('nmark'); // its bar, carried over
     pendingPlace = null;
     if (at) window.scrollTo(0, Math.max(0, at.getBoundingClientRect().top + window.scrollY - 8));
   }
+  // each link followed is a history entry; the link back is the browser's
+  // Back. A link within the page shown has no link back, just Back.
   box.onclick = (e) => {
     const a = e.target.closest('[data-go], [data-back]');
     if (!a) return;
     e.preventDefault();
-    if (a.dataset.back) {
-      const from = newBack.pop();
-      if (from.sec === 'schedule') { newMark = null; backToSchedule(); return; }
-      statsSec = from.sec; newMark = from.mark;
-      render();
-      window.scrollTo(0, from.y);
-      return;
-    }
+    if (a.dataset.back) { history.back(); return; }
     const [sec, id] = a.dataset.go.split('|');
-    if (!(sec === statsSec && sec === 'games' && id.startsWith('nr-'))) newBack.push({ sec: statsSec, y: window.scrollY, mark: newMark });
-    statsSec = sec;
-    newMark = id;
-    render();
-    comfortScroll(document.getElementById(id));
+    navigate(() => {
+      newFrom = sec === statsSec ? null : SEC_PAGE[statsSec];
+      statsSec = sec;
+      newAt = null;
+      goId = id;
+      render();
+      comfortScroll(document.getElementById(id));
+    });
   };
 }
 
@@ -1716,23 +1722,48 @@ function renderStatsTab(box) {
       </div>`
     + (isNew ? '<div id="newstats"></div>'
       : '<div class="reportbox"></div>');
+  // a layout switch keeps the page, its mark and its link back, in the same
+  // history entry
   wire(box, 'layout', (v) => {
     if (v === statsLayout) return;
     pendingPlace = statsLayout === 'new' ? newPlace($('newstats')) : reportPlace(host);
-    if (v === 'new' && pendingPlace) statsSec = PAGE_SEC[pendingPlace.page] || 'standings';
-    newMark = null; newBack = [];
+    newAt = null; newFrom = null;
+    if (v === 'new' && pendingPlace) {
+      statsSec = PAGE_SEC[pendingPlace.page] || 'standings';
+      if (pendingPlace.marked) newAt = pendingPlace.anchor;
+      newFrom = pendingPlace.from || null;
+    }
     statsLayout = v; savePref(STATS_LAYOUT_KEY, v);
   });
-  wire(box, 'statssec', (v) => { statsSec = v; newMark = null; newBack = []; });
+  // another section is a history entry; the one shown again just drops its mark
+  box.querySelectorAll('[data-statssec]').forEach((el) => {
+    el.onclick = (e) => {
+      e.preventDefault();
+      const v = el.dataset.statssec;
+      const go = () => { statsSec = v; newAt = null; newFrom = null; render(); };
+      if (v === statsSec) go();
+      else navigate(go);
+    };
+  });
   if (isNew) { host.hidden = true; renderNewStats($('newstats')); return; }
   wireSheetToggle();
   const key = reportKey();
+  // Back or Forward to a place in the report: shown in the frame already
+  // there, when it's the same report and ready; else a frame opened at it
+  let startY = null;
+  if (pendingGo) {
+    const go = pendingGo;
+    pendingGo = null;
+    if (!pendingPlace && report && sameKey(reportKept, key) && report.go(go.place, go.y)) { host.hidden = false; return; }
+    pendingPlace = go.place;
+    startY = go.y;
+  }
   // the report as it was: nothing it shows has changed, and no place to open at
   if (!pendingPlace && sameKey(reportKept, key)) { host.hidden = false; return; }
   // a redraw (new games on Refresh, a new password) keeps the report
   // where the reader was, as a layout switch does
   if (!pendingPlace && !host.hidden) pendingPlace = reportPlace(host);
-  if (unmountReport) { unmountReport(); unmountReport = null; }
+  if (report) { report.unmount(); report = null; }
   // same rules the TO's own download uses: the report is scaled and its
   // overtime split by the tournament's regulation tossup count, and the
   // schedule's stages and pools head its standings
@@ -1740,7 +1771,9 @@ function renderStatsTab(box) {
   let pages = buildReport(opts);
   if (state.scoresheets && buzzStored() && sheetsShown()) pages = withSheets(pages, reportData(opts));
   host.hidden = false;
-  unmountReport = mountReport(host, pages, { start: pendingPlace, onBack: backToSchedule, sorts: statSorts });
+  report = mountReport(host, pages, { start: pendingPlace, y: startY, sorts: statSorts,
+    onBack: () => history.back(), onNav: reportNav });
+  reportStart = pendingPlace;
   reportKept = key;
   pendingPlace = null;
 }
@@ -1761,11 +1794,138 @@ function render() {
   else renderStatsTab(box);
 }
 
+// push: a reader's pick, a history entry of its own
 function setTab(next, push = true) {
-  tab = next;
-  if (push) history.replaceState(null, '', '#' + next);
-  render();
+  if (!push || next === tab) { tab = next; render(); return; }
+  navigate(() => { tab = next; render(); });
 }
+
+/* ---------- Back and Forward ---------- */
+// Each move a reader makes is an entry in the browser's history: a tab, a
+// game opened from the schedule, a stats section, a link followed in the
+// stats (in either layout; the Classic frame tells the page, reportNav).
+// Back and Forward return the entry as it was: its tab, its stats page
+// with its mark and link back, its scroll, the schedule's tables scrolled
+// sideways. Views and filters (layout, pool, stage, sort) are no entries
+// of their own: they're kept in the one they were picked in.
+// An entry's history state is just an id. What it shows is written down
+// as it is left (a move, or Back and Forward: the browser fires popstate
+// before anything is redrawn, so the page still shows the entry left) and
+// kept in sessionStorage as the page is hidden, so a reload, or Back from
+// another site, opens where the reader was. Each: { tab, y, x: [schedule
+// tables' scrollLeft], st: { page (a Classic page key), at (the marked
+// anchor, an id both layouts share), from (the page a link came from, or
+// schedule), stage (New's) } }.
+history.scrollRestoration = 'manual';
+const TABS = ['schedule', 'stats', 'cats', 'buzz'];
+const ENTRIES_KEY = 'qbtdPlaces';
+const ENTRIES_MAX = 100;
+const catTabShown = () => Boolean(state.cats) && state.cat_tab !== false;
+const tabShown = (t) => t === 'stats' || t === 'schedule' || (t === 'buzz' && Boolean(state.buzz)) || (t === 'cats' && catTabShown());
+
+const entries = new Map(); // id -> what the entry showed when it was left
+try {
+  const kept = JSON.parse(sessionStorage.getItem(ENTRIES_KEY) || '[]');
+  if (Array.isArray(kept)) for (const e of kept) if (Array.isArray(e) && typeof e[0] === 'string' && e[1]) entries.set(e[0], e[1]);
+} catch (e) { /* private mode, or not ours: start afresh */ }
+const idOf = (st) => (st && st.qbtd && typeof st.id === 'string' ? st.id : null);
+let entryId = idOf(history.state);
+const newEntryId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function statsEntry() {
+  if (statsLayout === 'new') return { page: SEC_PAGE[statsSec] || 'standings', at: newAt, from: newFrom, stage: statStage };
+  const host = $('reporthost');
+  const r = host && !host.hidden ? reportEntry(host) : null;
+  if (r) return { page: r.page, at: r.marked, from: r.from };
+  const p = reportStart;
+  return p ? { page: p.page, at: p.marked ? p.anchor : null, from: p.from || null } : null;
+}
+function entryNow() {
+  const e = { tab, y: Math.round(window.scrollY) };
+  if (tab === 'schedule') e.x = [...document.querySelectorAll('#schedout .tablewrap')].map((w) => w.scrollLeft);
+  const st = tab === 'stats' ? statsEntry() : null;
+  if (st) e.st = st;
+  return e;
+}
+// the entry shown, written down as it is now
+function keepEntry() {
+  if (!state || tab === null || !entryId) return;
+  entries.delete(entryId);
+  entries.set(entryId, entryNow());
+  while (entries.size > ENTRIES_MAX) entries.delete(entries.keys().next().value);
+}
+function storeEntries() {
+  keepEntry();
+  try { sessionStorage.setItem(ENTRIES_KEY, JSON.stringify([...entries])); } catch (e) { /* private mode */ }
+}
+window.addEventListener('pagehide', storeEntries);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeEntries(); });
+function pushEntry() {
+  entryId = newEntryId();
+  try { history.pushState({ qbtd: 1, id: entryId }, '', '#' + tab); } catch (e) { /* too many in a row */ }
+}
+
+// A move: the entry left is written down, `change` makes the move, and
+// the new view is the next entry.
+function navigate(change) {
+  keepEntry();
+  change();
+  pushEntry();
+}
+
+// a link followed in the Classic frame (reportframe.js onNav): the frame
+// says so before it shows the link's page, so the entry left is still on
+// screen to write down
+function reportNav() {
+  keepEntry();
+  pushEntry();
+}
+
+// Back, Forward, or a reload onto an entry
+function restore(s) {
+  if (liveOpen) closeLive(false);
+  if (tabShown(s.tab)) tab = s.tab;
+  else if (tab === null) tab = 'stats';
+  let frameScrolls = false;
+  if (tab === 'stats' && s.st && PAGE_SEC[s.st.page]) {
+    const st = s.st;
+    if (!statsLayout) statsLayout = readPref(STATS_LAYOUT_KEY) === 'new' ? 'new' : 'classic';
+    pendingGame = null;
+    goId = null;
+    if (statsLayout === 'new') {
+      statsSec = PAGE_SEC[st.page];
+      newAt = typeof st.at === 'string' ? st.at : null;
+      newFrom = typeof st.from === 'string' ? st.from : null;
+      if ('stage' in st) statStage = st.stage;
+    } else {
+      const at = typeof st.at === 'string' ? st.at : null;
+      pendingGo = { place: { page: st.page, anchor: at, marked: Boolean(at), from: typeof st.from === 'string' ? st.from : null }, y: s.y };
+      frameScrolls = true;
+    }
+  }
+  render();
+  // the report scrolls the page once its place is shown (mountReport)
+  const host = $('reporthost');
+  if (frameScrolls && host && !host.hidden) return;
+  if (tab === 'schedule' && Array.isArray(s.x)) {
+    document.querySelectorAll('#schedout .tablewrap').forEach((w, i) => { if (s.x[i]) w.scrollLeft = s.x[i]; });
+  }
+  window.scrollTo(0, Number(s.y) || 0);
+}
+window.addEventListener('popstate', (e) => {
+  keepEntry();
+  const h = (location.hash || '').replace('#', '');
+  entryId = idOf(e.state);
+  // a hash typed in, or an entry from before these were kept: one of ours now
+  if (!entryId) {
+    entryId = newEntryId();
+    try { history.replaceState({ qbtd: 1, id: entryId }, ''); } catch (err) { /* too many in a row */ }
+  }
+  // before the first load, load() opens the entry
+  if (!state) return;
+  const to = entries.get(entryId) || (TABS.includes(h) ? { tab: h } : null);
+  if (to) restore(to);
+});
 
 /* The state: the tournament's file on qb-td-live (worker.js "public state
    on qb-td-live"), which costs the Worker nothing, else the Worker's
@@ -1848,7 +2008,7 @@ async function load() {
     $('tab-buzz').hidden = !state.buzz;
     // the Categories tab: there are categories, and the TD's Category
     // stats switch is on (cat_tab false; absent from an older Worker)
-    const catTab = Boolean(state.cats) && state.cat_tab !== false;
+    const catTab = catTabShown();
     $('tab-cats').hidden = !catTab;
     if (tab === 'buzz' && !state.buzz) setTab('stats', false);
     if (tab === 'cats' && !catTab) setTab('stats', false);
@@ -1911,11 +2071,19 @@ async function load() {
     await Promise.all(jobs);
 
     if (tab === null) {
+      // a reload, or Back from another site: the entry as it was left
+      const kept = entryId && entries.get(entryId);
+      if (!entryId) {
+        entryId = newEntryId();
+        try { history.replaceState({ qbtd: 1, id: entryId }, ''); } catch (e) { /* too many in a row */ }
+      }
       const wanted = (location.hash || '').replace('#', '');
-      setTab(wanted === 'stats' || wanted === 'schedule'
-        || (wanted === 'buzz' && state.buzz) || (wanted === 'cats' && catTab)
-        // an archived tournament opens on how it ended
-        ? wanted : schedule && !usingArchive() ? 'schedule' : 'stats', false);
+      if (kept && tabShown(kept.tab)) restore(kept);
+      else {
+        setTab(tabShown(wanted) ? wanted
+          // an archived tournament opens on how it ended
+          : schedule && !usingArchive() ? 'schedule' : 'stats', false);
+      }
     } else render();
     say('');
     mountBuzzer();
@@ -2000,7 +2168,7 @@ function openLive(room, from) {
   drawLive();
 }
 function openDone(key, from) {
-  liveOpen = { key, back: from || null, at: schedAt() };
+  liveOpen = { key, back: from || null };
   drawLive();
 }
 // a finished game, by its schedule key (round|a|b): its sheet's
@@ -2043,7 +2211,7 @@ function drawLive() {
     back.id = 'livesheet';
     back.className = 'modalback livesheet';
     back.addEventListener('click', (e) => {
-      if (e.target.closest('[data-boxscore]')) { const { key, at } = liveOpen; closeLive(false); openGame(key, at); return; }
+      if (e.target.closest('[data-boxscore]')) { const { key } = liveOpen; closeLive(false); openGame(key); return; }
       if (e.target === back || e.target.closest('[data-close]')) closeLive();
     });
     document.body.appendChild(back);

@@ -57,10 +57,12 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
   // the tab never moves the page.
   // A followed link marks where it landed: a bar down the target's whole
   // section (a team with its games and players, a player's game log, a
-  // game's box score), with a link next to its heading back to the link
-  // that was followed. Both stay until the next click. Back returns to the
-  // page as it was, with its own mark and Back link, so a reader can step
-  // back as many links as they followed; going to a page's top starts over.
+  // game's box score), and when it came from another page, a link next to
+  // its heading back there. Each link followed is an entry in the
+  // browser's history, kept by the page (pubview.js "Back and Forward"):
+  // the frame tells it where a link went (nav), the link back is the
+  // browser's Back, and Back or Forward hands the frame the entry to show
+  // again (qbtdGo), its mark and its link back included.
   // The page can't look inside the sandboxed frame, so the frame tells it
   // where the reader is (reportPlace): the page shown, the anchor a
   // followed link marked, and each anchor's distance from the frame's top,
@@ -74,11 +76,11 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
     var sorts = ${scriptJson(sorts ? Object.fromEntries([...sorts].filter(([k]) => k.indexOf('yf-') === 0)) : {})};
     var files = ${JSON.stringify(FILES)};
     var names = ${JSON.stringify(PAGE_NAMES)};
+    names.schedule = 'Schedule';
     var current = '';
     var startAt = ${scriptJson(start || null)};
     var marked = null; // {el, box, back}: undone on the next click
-    var trail = [];    // {page, link, el}: each link followed to another page, and what was marked there
-    var nav = '';      // how the next page shown was reached, for the page's scroll memory: push, back or reset
+    var from = null;   // the page the one shown was reached from by a link (a files key, or schedule), for its link back
     function pageOf(hash) {
       return files.filter(function (f) { return hash === f + '-top' || hash.indexOf(f + '-') === 0; })[0] || files[0];
     }
@@ -108,44 +110,38 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
       var n = start;
       do { var next = n.nextElementSibling; box.appendChild(n); n = next; } while (n && !n.id);
       var back = null;
-      var from = trail[trail.length - 1];
-      if (from && from.page !== pg) {
+      if (from && names[from]) {
         back = document.createElement('a');
         back.href = '#';
         back.className = 'qt-back';
-        back.textContent = '\u2190 Back to ' + (names[from.page] || 'the last page');
+        back.textContent = '\u2190 Back to ' + names[from];
         back.addEventListener('click', function (e) {
           e.preventDefault();
           e.stopPropagation();
-          var to = trail.pop();
-          if (to.page === 'outside') { parent.postMessage({ qbtdReport: 'back' }, '*'); return; }
-          unmark();
-          nav = 'back';
-          show(to.page + '-top', false, to.link, to.el);
+          parent.postMessage({ qbtdReport: 'back' }, '*');
         });
         start.appendChild(back);
       }
       marked = { el: el, box: box, back: back };
     }
-    // link: land on this element instead of the hash's own (Back);
-    // remark: the section to mark again there (Back)
-    function show(hash, go, link, remark) {
+    // how: 'go', a followed link (marks where it lands); 'at', a place
+    // opened (marks it when \`keep\`, else none); '', the page as it is.
+    // Both 'go' and 'at' ask the page to bring the place into view.
+    function show(hash, how, keep) {
       current = hash;
       var pg = pageOf(hash);
       files.forEach(function (f) { document.getElementById('page-' + f).hidden = f !== pg; });
       if (pg === 'games') sizeGames();
       window.scrollTo(0, 0);
-      var el = link || (hash ? document.getElementById(hash) : null);
-      if (go) mark(el, pg);
-      else if (remark) mark(remark, pg);
+      var el = hash ? document.getElementById(hash) : null;
+      if (how === 'go') mark(el, pg);
+      else if (how === 'at') mark(keep ? el : null, pg);
       // what the page brings into view: the marked section when it is the
-      // one shown (a followed link, or the place the report opened at),
-      // else the element itself (Back's link); a page's top as is
-      var shown = marked && marked.box && (go || marked.el === el) ? marked.box : el;
+      // one shown, else the element itself; a page's top as is
+      var shown = marked && marked.box && marked.el === el ? marked.box : el;
       var r = shown ? shown.getBoundingClientRect() : null;
-      parent.postMessage({ qbtdReport: 'height', height: pageHeight(),
-        y: r ? r.top : 0, h: r ? r.height : 0, top: !el || /-top$/.test(el.id || ''), go: !!(go || link), nav: nav }, '*');
-      nav = '';
+      parent.postMessage({ qbtdReport: 'height', height: pageHeight(), shown: true,
+        y: r ? r.top : 0, h: r ? r.height : 0, top: !el || /-top$/.test(el.id || ''), go: !!how }, '*');
       shownOnce = true;
       tellPlace();
     }
@@ -219,7 +215,7 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
         if (!/-top$/.test(el.id)) anchors.push([el.id, el.getBoundingClientRect().top]);
       });
       parent.postMessage({ qbtdReport: 'place', page: pageOf(current),
-        marked: own && own.id && !/-top$/.test(own.id) ? own.id : null, anchors: anchors }, '*');
+        marked: own && own.id && !/-top$/.test(own.id) ? own.id : null, from: from, anchors: anchors }, '*');
     }
     // browsers fire these at most once a frame, so the place goes out at once
     window.addEventListener('resize', tellPlace);
@@ -229,9 +225,23 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
       if (!a || a.classList.contains('qt-back')) return;
       e.preventDefault();
       var hash = a.getAttribute('href').slice(1);
-      if (/-top$/.test(hash)) { trail = []; nav = 'reset'; }
-      else if (pageOf(hash) !== pageOf(current)) { trail.push({ page: pageOf(current), link: a, el: marked && marked.el }); nav = 'push'; }
-      show(hash, true);
+      var top = /-top$/.test(hash);
+      // a link to another page leads back to it; a page's own link, or one
+      // within the page, has the browser's Back alone
+      from = top || pageOf(hash) === pageOf(current) ? null : pageOf(current);
+      parent.postMessage({ qbtdReport: 'nav', page: pageOf(hash), at: top ? null : hash, from: from }, '*');
+      show(hash, 'go');
+    });
+    // Back or Forward to one of the report's entries: its page, its mark
+    // and its link back, as it was (the page scrolls to where it was)
+    window.addEventListener('message', function (e) {
+      var g = e.source === parent && e.data && e.data.qbtdGo;
+      if (!g || files.indexOf(g.page) < 0) return;
+      var el = typeof g.at === 'string' && pageOf(g.at) === g.page ? document.getElementById(g.at) : null;
+      whenSized(function () {
+        from = typeof g.from === 'string' && names[g.from] ? g.from : null;
+        show(el ? g.at : g.page + '-top', 'at', !!el);
+      });
     });
     // Sandboxed, the frame is laid out in a process of its own and can get
     // here before its first layout, when each width and height reads as
@@ -330,18 +340,15 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
         apply();
       });
     });
-    window.addEventListener('load', function () { whenSized(function () { show(current); }); });
-    // opened from the other layout: the same page, scrolled to the same
-    // team, player, game or round when there is one
-    // opened from a page outside the report (the schedule): its Back
-    // link goes back there
-    if (startAt && startAt.back) { names.outside = startAt.back; trail.push({ page: 'outside' }); }
+    window.addEventListener('load', function () { whenSized(function () { show(current, ''); }); });
+    // opened at a place: the other layout's (the same page, scrolled to
+    // the same team, player, game or round when there is one), a game
+    // from the schedule, or a history entry; \`from\` gives it its link back
+    if (startAt && typeof startAt.from === 'string' && names[startAt.from]) from = startAt.from;
     whenSized(function () {
       if (startAt && startAt.anchor && document.getElementById(startAt.anchor)) {
-        var startEl = document.getElementById(startAt.anchor);
-        if (startAt.marked) mark(startEl, pageOf(startAt.anchor)); // its bar, carried over
-        show(startAt.anchor, false, startEl);
-      } else show(startAt && startAt.page ? startAt.page + '-top' : '');
+        show(startAt.anchor, 'at', !!startAt.marked); // its bar, carried over
+      } else show(startAt && startAt.page ? startAt.page + '-top' : '', '');
     });`;
   // Dark mode lives HERE, never in engine/report.js. The report YF writes
   // is a white page, and the files a TD downloads must stay exactly that —
@@ -382,21 +389,32 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
     <body>${sections.join('\n')}<script>${script}</script></body></html>`;
 }
 
-// each mounted frame's last place message (reportPlace)
+// each mounted frame's last place message (reportPlace, reportEntry)
 const places = new WeakMap();
+
+// where a link may say the reader came from: a report page, or the schedule
+const fromOf = (v) => (FILES.includes(v) || v === 'schedule' ? v : null);
 
 // A place message, checked: it comes from the sandboxed report, so only
 // a known page and string ids with numeric offsets are kept.
 function cleanPlace(d) {
   if (!FILES.includes(d.page) || !Array.isArray(d.anchors)) return null;
   const anchors = d.anchors.filter((a) => Array.isArray(a) && typeof a[0] === 'string' && Number.isFinite(a[1]));
-  return { page: d.page, marked: typeof d.marked === 'string' ? d.marked : null, anchors };
+  const at = { page: d.page, marked: typeof d.marked === 'string' ? d.marked : null, anchors };
+  if (fromOf(d.from)) at.from = d.from;
+  return at;
 }
 
 /** Mount the report in `box`; the frame grows to its content. */
-// opts.start: {page, anchor} to open at (reportPlace from the other layout),
-// with `back` the name of the page outside it to offer a way back to
-// (opts.onBack then goes there)
+// opts.start: {page, anchor, marked, from} to open at (reportPlace from the
+// other layout, a game from the schedule, a history entry); `from` (a
+// report page, or 'schedule') gives it a link back, which calls opts.onBack.
+// opts.y: where to scroll the page once the start place is shown, instead
+// of bringing the place into view (a history entry's own scroll).
+// opts.onNav({page, at, from}): the reader followed a link in the frame.
+// Returns { unmount, go(place, y) }: go shows a place in the frame already
+// mounted, as opts.start would, and is false when the frame hasn't said
+// anything yet (it may not be listening: mount another).
 export function mountReport(box, pages, opts = {}) {
   // transparent, not white: the frame's own document paints its background
   // (light or dark), so a dark reader gets no white flash before it loads.
@@ -406,55 +424,79 @@ export function mountReport(box, pages, opts = {}) {
     + ' style="width:100%;border:0;min-height:60vh;background:transparent"></iframe>';
   const frame = box.querySelector('iframe');
   frame.srcdoc = reportSrcdoc(pages, opts);
-  const ys = []; // where the page was scrolled before each link the frame followed to another page
+  let heard = false;
+  let restoreY = Number.isFinite(opts.y) ? opts.y : null;
   const onMessage = (e) => {
-    if (e.source === frame.contentWindow && e.data && e.data.qbtdReport === 'back' && opts.onBack) opts.onBack();
-    // a sorted column, kept for the next frame (opts.sorts)
-    if (e.source === frame.contentWindow && e.data && e.data.qbtdReport === 'sort' && opts.sorts
-      && /^yf-(standings|individuals)$/.test(e.data.key)) {
-      const p = e.data.pick;
-      if (p && typeof p.head === 'string' && p.head.length <= 40 && (p.dir === 'desc' || p.dir === 'asc')) {
-        opts.sorts.set(e.data.key, { head: p.head, dir: p.dir });
-      }
-      else opts.sorts.delete(e.data.key);
+    if (e.source !== frame.contentWindow || !e.data) return;
+    heard = true;
+    const d = e.data;
+    if (d.qbtdReport === 'back' && opts.onBack) opts.onBack();
+    if (d.qbtdReport === 'nav' && opts.onNav && FILES.includes(d.page)) {
+      opts.onNav({ page: d.page, at: typeof d.at === 'string' ? d.at : null, from: fromOf(d.from) });
     }
-    if (e.source === frame.contentWindow && e.data && e.data.qbtdReport === 'place') {
-      const at = cleanPlace(e.data);
+    // a sorted column, kept for the next frame (opts.sorts)
+    if (d.qbtdReport === 'sort' && opts.sorts && /^yf-(standings|individuals)$/.test(d.key)) {
+      const p = d.pick;
+      if (p && typeof p.head === 'string' && p.head.length <= 40 && (p.dir === 'desc' || p.dir === 'asc')) {
+        opts.sorts.set(d.key, { head: p.head, dir: p.dir });
+      }
+      else opts.sorts.delete(d.key);
+    }
+    if (d.qbtdReport === 'place') {
+      const at = cleanPlace(d);
       if (at) places.set(frame, at);
     }
-    if (e.source === frame.contentWindow && e.data && e.data.qbtdReport === 'height') {
-      frame.style.height = Math.max(400, e.data.height + 16) + 'px';
+    if (d.qbtdReport === 'height') {
+      frame.style.height = Math.max(400, d.height + 16) + 'px';
+      // a history entry: the page back where it was
+      if (d.shown && restoreY !== null) { window.scrollTo(0, restoreY); restoreY = null; return; }
       // a followed link: bring its target into view a little above the
       // middle (place.js), or the page's top to the top
-      if (e.data.nav === 'reset') ys.length = 0;
-      // Back: where the reader was before following the link
-      if (e.data.nav === 'back' && ys.length) { window.scrollTo(0, ys.pop()); return; }
-      if (e.data.go) {
-        if (e.data.nav === 'push') ys.push(window.scrollY);
-        const y = frame.getBoundingClientRect().top + window.scrollY + (Number(e.data.y) || 0);
-        window.scrollTo(0, e.data.top ? Math.max(0, y - 8) : comfortY(y, Number(e.data.h) || 0));
+      if (d.go) {
+        const y = frame.getBoundingClientRect().top + window.scrollY + (Number(d.y) || 0);
+        window.scrollTo(0, d.top ? Math.max(0, y - 8) : comfortY(y, Number(d.h) || 0));
       }
     }
   };
   window.addEventListener('message', onMessage);
-  return () => window.removeEventListener('message', onMessage);
+  return {
+    unmount: () => window.removeEventListener('message', onMessage),
+    go(place, y) {
+      if (!heard || !frame.contentWindow) return false;
+      restoreY = Number.isFinite(y) ? y : null;
+      frame.contentWindow.postMessage({ qbtdGo: { page: place.page, at: place.anchor || null, from: place.from || null } }, '*');
+      return true;
+    },
+  };
+}
+
+/** The history entry of a mounted report: the page shown, the section a
+    followed link marked (or null), the page that link came from (or
+    null); null before the frame has said. */
+export function reportEntry(box) {
+  const frame = box && box.querySelector('iframe.report');
+  const at = frame && places.get(frame);
+  return at ? { page: at.page, marked: at.marked, from: at.from || null } : null;
 }
 
 /** Where the reader is in a mounted report: its page, and the anchor (a
     team, player, game or round) nearest above the top of the screen, or
-    null. Read from what the frame last said (its place message). */
+    null. Read from what the frame last said (its place message). With
+    `from` when the page was reached by a link from another, so a redraw
+    keeps its link back. */
 export function reportPlace(box) {
   const frame = box && box.querySelector('iframe.report');
   const at = frame && places.get(frame);
   if (!at) return null;
+  const back = at.from ? { from: at.from } : {};
   // a section marked by a followed link is what the reader is on, even
   // when the page can't scroll it to the top
-  if (at.marked) return { page: at.page, anchor: at.marked, marked: true };
+  if (at.marked) return { page: at.page, anchor: at.marked, marked: true, ...back };
   const top = frame.getBoundingClientRect().top;
   let anchor = null;
   for (const [id, y] of at.anchors) {
     if (top + y > 80) break;
     anchor = id;
   }
-  return { page: at.page, anchor };
+  return { page: at.page, anchor, ...back };
 }

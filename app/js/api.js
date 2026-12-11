@@ -127,6 +127,13 @@ export async function pub(path, opts = {}) {
   return data;
 }
 
+// A shared code typed into a page (the buzzer's, the stats'): a text field
+// that shows what's typed, never a password field, which browsers and
+// password managers take for the site's login and offer to save. The data-
+// attributes keep 1Password, LastPass, Bitwarden and Dashlane off it too.
+export const CODE_FIELD = 'type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"'
+  + ' data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"';
+
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',

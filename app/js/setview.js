@@ -11,7 +11,7 @@
 // the mirror's SHA-pinned GitHub snapshot when the state advertises one
 // and from the Worker otherwise (one request per mirror, never per round).
 
-import { esc } from './api.js';
+import { esc, CODE_FIELD } from './api.js';
 import { viewsHtml, pickerHtml, wirePicker, catChipsHtml, fx, newIds, goLink, rk, markTags, newIndividuals,
   newTeams, newPlayers, newRounds, fitTables, catHead, lineCells, questionsHtml,
   sortTables, chipsHtml } from './newstats.js';
@@ -778,7 +778,7 @@ export function mountSetView(root, source, opts = {}) {
     const nav = setBuzzNav(index, catmap, state.packets);
     if (source.gated && !source.unlocked(state)) {
       out.innerHTML = `<div class="row">
-        <input class="buzzpw" type="password" placeholder="password">
+        <input class="buzzpw" ${CODE_FIELD} placeholder="password">
         <button class="buzzgo primary">view</button>
       </div>`;
       const go = async () => {

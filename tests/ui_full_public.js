@@ -1003,15 +1003,27 @@ async function sectionMain(br) {
     const x = await tab.js(`[...document.querySelectorAll('.tab')].filter((t) => !t.hidden && t.offsetParent).map((t) => t.textContent)`);
     return q(x) === q(['Schedule', 'Stats', 'Categories']) || x;
   });
-  await check('pub-02 tabs: a click draws the tab, marks it active and rewrites the hash in place (#stats, #cats, #schedule)', async () => {
+  await check('pub-02 tabs: a click draws the tab, marks it active and sets the hash (#stats, #cats, #schedule), each a history entry [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
     const len = await tab.js('history.length');
     const seen = [];
-    for (const id of ['stats', 'cats', 'schedule']) {
+    for (const [i, id] of ['stats', 'cats', 'schedule'].entries()) {
       await tab.click('#tab-' + id);
       const x = await tab.js(`[[...document.querySelectorAll('.tab.active')].map((t) => t.id), location.hash, history.length,
         document.querySelector('#out').innerText.trim().slice(0, 40)]`);
       seen.push(x);
-      if (q(x[0]) !== q(['tab-' + id]) || x[1] !== '#' + id || x[2] !== len) return seen;
+      if (q(x[0]) !== q(['tab-' + id]) || x[1] !== '#' + id || x[2] !== len + i + 1) return seen;
+    }
+    // the tab shown again adds none
+    await tab.click('#tab-schedule');
+    return (await tab.js('history.length')) === len + 3 || { seen, now: await tab.js('history.length') };
+  });
+  await check('pub-02 tabs: the browser\'s Back and Forward step through the tabs picked [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    const seen = [];
+    for (const [go, id] of [['back', 'cats'], ['back', 'stats'], ['forward', 'cats'], ['forward', 'schedule']]) {
+      await tab.js(`history.${go}(), true`);
+      const x = await tab.wait(`(() => { const a = document.querySelector('.tab.active'); return a && a.id === 'tab-${id}' && location.hash === '#${id}'; })()`, id).catch(() => false);
+      seen.push([go, id, x]);
+      if (!x) return seen;
     }
     return true;
   });
@@ -1297,17 +1309,28 @@ async function sectionMain(br) {
     await tab.wait(`document.querySelector('#tab-schedule').classList.contains('active') && !!document.querySelector('.nowgrid')`, 'the schedule');
     return true;
   });
+  await tab.js('history.forward(), true');
+  await check('sch-06 score link: the browser\'s Forward opens the box score again, marked, with "← Back to Schedule" [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    await tab.wait(`document.querySelector('#tab-stats').classList.contains('active')`, 'Stats again');
+    const x = await tab.fwait(`(() => { const m = document.querySelector('.qt-mark'); return ${SHOWN_PAGE} === 'games' && m && { text: m.textContent,
+      back: (document.querySelector('.qt-back') || {}).textContent }; })()`, 'the box score again');
+    return (x.text.includes('Alder') && x.text.includes('Elm') && x.back === '← Back to Schedule') || x;
+  });
+  await tab.js('history.back(), true');
+  await check('sch-06 score link: and the browser\'s Back the Schedule again [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    await tab.wait(`document.querySelector('#tab-schedule').classList.contains('active') && !!document.querySelector('.nowgrid')`, 'the schedule');
+    return true;
+  });
   await tabTo(tab, 'stats');
   await tab.click('[data-layout="new"]');
   await tab.wait(`!!document.querySelector('#newstats')`, 'New');
   await tabTo(tab, 'schedule');
   const errs = tab.errors.length;
   await openBox(tab, sgOf(2, UIUC, 'Fir'));
-  await bug('sch-06 score link: in New, while only the prelims are played, it lands on the game in Scoreboard', async () => {
+  await check('sch-06 score link: in New, while only the prelims are played, it lands on the game in Scoreboard [changed: With the New layout, a score on the Schedule opens its box score while only the prelims are played.]', async () => {
     const x = await tab.wait(`!!document.querySelector('.nsec.nmark')`, 'the marked game', 3000).catch(() => false);
     return (x && tab.errors.length === errs) || { errors: tab.errors.slice(errs), newstats: await tab.js(`(document.querySelector('#newstats') || {}).innerHTML.length`) };
-  }, 'with the New layout picked and only the prelims played, clicking a score on the Schedule throws "TypeError: Cannot read properties of null (reading \'includes\')" in renderNewStats (pubview.js: stages.find(...).own.includes, own is null for the pools-only standings) and Stats stays empty');
-  // the page stays broken (its pending game is never cleared) until it is loaded again
+  });
   await tab.js(`localStorage.setItem('qbtdStatsLayout', 'classic'); true`);
   await openPub(tab, T.slug, { hash: '#schedule' });
 
@@ -1428,12 +1451,30 @@ async function sectionMain(br) {
     const top = y + at.top;
     return (await comfy(tab, top, at.h)) || { frameTop: y, mark: at };
   });
+  const yTeam = await tab.js('Math.round(scrollY)');
   const pLink = await tab.fjs(`document.querySelector('.qt-mark a[href^="#playerdetail-"]').textContent`);
   await tab.fclick('.qt-mark a[href^="#playerdetail-"]');
   await check('st-05 classic links: a player link from there opens Player Detail, "← Back to Team Detail", one mark at a time', async () => {
     const x = await tab.fwait(`(() => { const m = document.querySelector('.qt-mark'); return ${SHOWN_PAGE} === 'playerdetail' && m && { marks: document.querySelectorAll('.qt-mark').length,
       head: m.textContent.trim().slice(0, 30), back: (m.querySelector('.qt-back') || {}).textContent }; })()`, 'the player');
     return (x.marks === 1 && ROSTER.Dogwood.includes(pLink) && x.head.startsWith(pLink) && x.back === '← Back to Team Detail') || { x, pLink };
+  });
+  // the browser's Back and Forward: each page as it was, scroll included
+  const scrolledTo = (y) => tab.wait(`Math.abs(scrollY - ${y}) <= 2`, 'the scroll', 5000).catch(() => false);
+  const yPlayer = await tab.js('Math.round(scrollY)');
+  await tab.js('history.back(), true');
+  await check('st-05 classic links: the browser\'s Back returns Team Detail with its mark and Back link, scrolled where it was [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    const x = await tab.fwait(`(() => { const m = document.querySelector('.qt-mark'); return ${SHOWN_PAGE} === 'teamdetail' && m && { head: m.textContent.trim().slice(0, 20),
+      back: (m.querySelector('.qt-back') || {}).textContent, marks: document.querySelectorAll('.qt-mark').length }; })()`, 'back to the team');
+    const y = await scrolledTo(yTeam);
+    return (x.head.startsWith('Dogwood') && x.back === '← Back to Standings' && x.marks === 1 && y) || { x, yTeam, now: await tab.js('scrollY') };
+  });
+  await tab.js('history.forward(), true');
+  await check('st-05 classic links: and Forward the player again, marked, "← Back to Team Detail", scrolled where it was [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    const x = await tab.fwait(`(() => { const m = document.querySelector('.qt-mark'); return ${SHOWN_PAGE} === 'playerdetail' && m && { head: m.textContent.trim().slice(0, 30),
+      back: (m.querySelector('.qt-back') || {}).textContent }; })()`, 'the player again');
+    const y = await scrolledTo(yPlayer);
+    return (x.head.startsWith(pLink) && x.back === '← Back to Team Detail' && y) || { x, yPlayer, now: await tab.js('scrollY') };
   });
   await tab.fclick('.qt-back');
   await check('st-05 classic links: Back steps back to Team Detail with its own mark and Back link', async () => {
@@ -1447,6 +1488,24 @@ async function sectionMain(br) {
     return (x.marks === 0 && x.backs === 0) || x;
   });
   await tab.fclick('#page-standings a[href="#teamdetail-Dogwood"]');
+  await tab.fwait(`${SHOWN_PAGE} === 'teamdetail' && !!document.querySelector('.qt-back')`, 'Team Detail');
+  await tab.js('window.scrollBy(0, 60), true');
+  await new Promise((r) => setTimeout(r, 400));
+  const yReload = await tab.js('Math.round(scrollY)');
+  await tab.reload();
+  await check('st-05 classic links: a reload opens Stats on the same page, its mark and Back link, scrolled where it was [changed: Reloading the page keeps its tab, stats page and scroll.]', async () => {
+    await tab.wait(`!!document.querySelector('iframe.report') && document.querySelector('#tab-stats').classList.contains('active')`, 'Stats');
+    const x = await tab.fwait(`(() => { const m = document.querySelector('.qt-mark'); return ${SHOWN_PAGE} === 'teamdetail' && m && { head: m.textContent.trim().slice(0, 20),
+      back: (m.querySelector('.qt-back') || {}).textContent }; })()`, 'Team Detail after the reload');
+    const y = await scrolledTo(yReload);
+    return (x.head.startsWith('Dogwood') && x.back === '← Back to Standings' && y) || { x, yReload, now: await tab.js('scrollY') };
+  });
+  await tab.fclick('.qt-back');
+  await check('st-05 classic links: after the reload its Back link still returns to Standings [changed: Reloading the page keeps its tab, stats page and scroll.]', async () => {
+    const x = await tab.fwait(`${SHOWN_PAGE} === 'standings' && { marks: document.querySelectorAll('.qt-mark').length }`, 'Standings');
+    return x.marks === 0 || x;
+  });
+  await tab.js('history.forward(), true');
   await tab.fwait(`${SHOWN_PAGE} === 'teamdetail' && !!document.querySelector('.qt-back')`, 'Team Detail');
   await tab.fclick('#page-teamdetail a[href="#games-top"]');
   await check('st-05 classic links: a link to a page\'s top clears the trail (no mark, no Back)', async () => {
@@ -1590,6 +1649,24 @@ async function sectionMain(br) {
     const x = await newMark();
     return (x && x.sec === 'Players' && ROSTER.Alder.includes(npLink) && x.head === npLink && x.back === '← Back to Teams' && x.marks === 1) || { x, npLink };
   });
+  await tab.js('history.back(), true');
+  await check('st-13 new links: the browser\'s Back returns Teams with its mark and Back link [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    await tab.wait(`(document.querySelector('[data-statssec].on') || {}).textContent === 'Teams'`, 'Teams');
+    const x = await newMark();
+    return (x && x.head === 'Alder' && x.back === '← Back to Standings' && x.marks === 1) || x;
+  });
+  await tab.js('history.forward(), true');
+  await check('st-13 new links: and Forward the player again, marked, "← Back to Teams" [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    await tab.wait(`(document.querySelector('[data-statssec].on') || {}).textContent === 'Players'`, 'Players');
+    const x = await newMark();
+    return (x && x.head === npLink && x.back === '← Back to Teams' && x.marks === 1) || { x, npLink };
+  });
+  await tab.reload();
+  await check('st-13 new links: a reload opens the same section, its mark and Back link [changed: Reloading the page keeps its tab, stats page and scroll.]', async () => {
+    await tab.wait(`(document.querySelector('[data-statssec].on') || {}).textContent === 'Players'`, 'Players after the reload');
+    const x = await newMark();
+    return (x && x.head === npLink && x.back === '← Back to Teams' && x.marks === 1) || { x, npLink };
+  });
   await tab.click('a.nback');
   await check('st-13 new links: Back returns to Teams with its own mark and Back link', async () => {
     const x = await newMark();
@@ -1617,6 +1694,17 @@ async function sectionMain(br) {
     await tab.click('[data-statssec="teams"]');
     const x = await tab.js(`document.querySelectorAll('.nmark, .nback').length`);
     return x === 0 || x;
+  });
+  await check('st-13 new links: the browser\'s Back from there steps through the sections picked [changed: The browser\'s Back and Forward buttons move between tabs, stats pages and the links followed in them.]', async () => {
+    const on = () => tab.js(`(document.querySelector('[data-statssec].on') || {}).textContent`);
+    await tab.js('history.back(), true');
+    const a = await tab.wait(`(document.querySelector('[data-statssec].on') || {}).textContent === 'Rounds'`, 'Rounds').catch(on);
+    await tab.js('history.back(), true');
+    const b = await tab.wait(`(document.querySelector('[data-statssec].on') || {}).textContent === 'Teams' && !!document.querySelector('.nmark')`, 'the marked team').catch(on);
+    await tab.js('history.forward(), true');
+    await tab.js('history.forward(), true');
+    const c = await tab.wait(`(document.querySelector('[data-statssec].on') || {}).textContent === 'Teams' && !document.querySelector('.nmark')`, 'Teams unmarked').catch(on);
+    return (a === true && b === true && c === true) || [a, b, c];
   });
 
   // st-15: forfeits and overtime
