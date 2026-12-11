@@ -52,6 +52,11 @@ let gen = 0; // counts enter(): a token asked for an earlier room is dropped
 let st = { live: false, players: [], buzz: null, list: [], pending: false };
 let wrong = false;
 let denied = null;  // the name the moderator didn't let this device in as
+// the name is in the room from another device and this page's buzzer is
+// closed (a background tab, a laptop left open): it stays out, asking the
+// moderator nothing, until its buzzer is opened
+let parked = false;
+const panelOpen = () => panel.isConnected && !panel.closest('[hidden]');
 let pressed = false; // this player pressed since the last Clear
 let been = false;    // this page has been in its room
 let tab = 'Room';     // what shows under the button: Room, Scoresheet, Schedule or Settings
@@ -361,6 +366,7 @@ function toRoom(r) {
 }
 
 function enter() {
+  parked = false;
   if (conn) conn.close();
   conn = null;
   gen++;
@@ -394,6 +400,7 @@ function enter() {
         if (why === 'elsewhere') { away = true; conn = null; }
         // sent away by the moderator: back to picking a name
         if (why === 'denied') { denied = me.name; delete me.name; keep(); conn = null; }
+        if (why === 'taken' && !panelOpen()) { parked = true; if (conn) conn.close(); conn = null; st = { ...st, waiting: false, live: false }; }
         if (why === 'hello') denied = null;
         draw();
       };
@@ -720,7 +727,7 @@ export function mountBuzzer(p) {
     document.body.append(fab, sheet);
     // opened in a tab without the room (the buzzer was in another, since
     // closed): it joins now
-    fab.onclick = () => { sheet.hidden = false; place(); if (!conn && !away && me.pw && me.team && me.name) enter(); };
+    fab.onclick = () => { sheet.hidden = false; place(); if (!conn && !away && me.pw && me.team && me.name) { parked = false; enter(); } };
     // a link with ?buzzer opens on the buzzer (the Tutorials page's demo link)
     if (new URLSearchParams(location.search).has('buzzer') && p.on()) sheet.hidden = false;
     sheet.querySelector('.bzclose').onclick = () => { note(); sheet.hidden = true; };
@@ -736,7 +743,7 @@ export function mountBuzzer(p) {
   // a name being looked for is left alone
   if (panel.querySelector('.pickpanel:not([hidden])')) return;
   // remembered, but the schedule wasn't there to find the room in: join now
-  if (!conn && me.pw && me.team && me.name) enter();
+  if (!conn && !parked && me.pw && me.team && me.name) enter();
   // a password being typed is left alone
   else if (me.pw) draw();
 }

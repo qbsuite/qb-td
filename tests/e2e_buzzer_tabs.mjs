@@ -157,6 +157,13 @@ const WAITING = 'Your name is in use on another device. Waiting for the moderato
 const d = await browser('Alder', 'Alder P1');
 await d.goto(URL_T);
 await d.waitJs(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`, 'the other device', 20000);
+// its buzzer closed (the page in the background): it stays out, and asks the moderator nothing
+await sleep(4000);
+ok('the other device with its buzzer closed asks nothing: the card lists no one, the player stays in',
+  (await asks()).length === 0 && (await look(b)).word === 'Buzz', [await asks(), await look(b)]);
+await d.click('#refresh');
+await sleep(3500);
+ok('nor after Refresh reads the tournament again (no asking on every load)', (await asks()).length === 0, await asks());
 await d.click('.bzfab');
 const dw = await lookIs(d, 'Waiting', 'the other device waiting', 15000);
 ok('the same player from another device: it waits to be let in [was: it took the room and knocked the player out]', dw && dw.down === WAITING, dw);
