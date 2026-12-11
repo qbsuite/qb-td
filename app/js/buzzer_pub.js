@@ -4,7 +4,7 @@
 // page's own player search), the room.
 // pubview.js loads this only when the tournament has buzzer rooms
 // (state.buzzer) and hands it the page's own data through mountBuzzer.
-import { pub } from './api.js';
+import { pub, CODE_FIELD } from './api.js';
 import { pickerHtml, wirePicker } from './newstats.js';
 import { demoRoom } from './buzzer_demo.js';
 import { joinRoom, beep, esc, shortNames, sound, orderHtml, soundHtml, wireSound, teamsHtml } from './buzzer_client.js';
@@ -51,6 +51,7 @@ let conn = null;
 let gen = 0; // counts enter(): a token asked for an earlier room is dropped
 let st = { live: false, players: [], buzz: null, list: [], pending: false };
 let wrong = false;
+let denied = null;  // the name the moderator didn't let this device in as
 let pressed = false; // this player pressed since the last Clear
 let been = false;    // this page has been in its room
 let tab = 'Room';     // what shows under the button: Room, Scoresheet, Schedule or Settings
@@ -296,6 +297,69 @@ function roomTeams(id) {
   return page.teams().filter((t) => page.games(t.name).some((r) => !r.bye && r.round === round && r.room === id));
 }
 
+// One tab of a browser holds a tournament's buzzer at a time (Web Locks).
+// The room lets each player in once, the newest page winning, so a second
+// tab of the tournament (its Stats, opened beside the buzzer) joining by
+// itself would cut the first one off. A tab that finds the buzzer held
+// stays out and says so, and a press there takes it over. When the holder
+// closes, a tab with its buzzer open takes it on; one with the buzzer
+// closed leaves it for the next to open theirs, so a reload of the tab
+// that had it gets it back.
+const LOCKS = typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null;
+const locking = () => Boolean(LOCKS) && !isDemo();
+let lock = 'idle';  // idle, asking (to take it if free), held, away (another tab has it)
+let lockGen = 0;
+let lockWait = null;
+let away = false;   // in use in another tab, or the room let this page go for another
+const sheetOpen = () => panel.isConnected && !panel.closest('[hidden]') && document.visibilityState === 'visible';
+// how: 'first' (only if free), 'wait' (for the tab that has it), 'steal'
+function claim(how) {
+  const n = ++lockGen;
+  if (lockWait) { lockWait.abort(); lockWait = null; }
+  let opts = { steal: true };
+  if (how === 'first') { opts = { ifAvailable: true }; lock = 'asking'; }
+  if (how === 'wait') { lockWait = new AbortController(); opts = { signal: lockWait.signal }; }
+  LOCKS.request('qbtd-buzzer:' + page.slug, opts, (l) => {
+    if (n !== lockGen) return null;
+    lockWait = null;
+    if (!l) { lock = 'away'; away = true; draw(); claim('wait'); return null; }
+    // freed by the tab that had it: taken on only with the buzzer open
+    if (how === 'wait' && !sheetOpen()) { lock = 'idle'; away = false; draw(); return null; }
+    lock = 'held';
+    away = false;
+    enter();
+    return new Promise(() => {}); // held while the page is open
+  }).catch(() => {
+    // taken by another tab (a request this tab replaced says nothing)
+    if (n !== lockGen) return;
+    lock = 'away';
+    away = true;
+    if (conn) { conn.close(); conn = null; }
+    st = { ...st, live: false };
+    draw();
+    claim('wait');
+  });
+}
+// a press while it's in use elsewhere: the buzzer comes here
+function takeHere() {
+  away = false;
+  if (locking() && lock !== 'held') { claim('steal'); draw(); return; }
+  enter();
+}
+
+// Another room picked (the Schedule tab's Go to room or a row, or the room
+// picker): the player lands in it ready to buzz, on the Room tab with the
+// button in view, not left on the schedule they picked it from
+function toRoom(r) {
+  if (r === me.room) return;
+  me.room = r;
+  keep();
+  tab = 'Room';
+  enter();
+  const pg = scroller();
+  if (pg) pg.scrollTop = 0;
+}
+
 function enter() {
   if (conn) conn.close();
   conn = null;
@@ -307,7 +371,14 @@ function enter() {
   if (me.pw && me.team && me.name) {
     if (me.room == null) me.room = scheduledRoom(me.team);
     if (!hasBuzzer(me.room)) { const first = buzzerRooms()[0]; me.room = first ? first.id : null; }
+    // another tab has the buzzer, or this one is still asking
+    if (me.room != null && locking() && lock !== 'held') {
+      if (lock === 'idle') claim('first');
+      draw();
+      return;
+    }
     if (me.room != null) {
+      away = false;
       const on = (s, why) => {
         st = s;
         if (s.live) been = true;
@@ -318,6 +389,12 @@ function enter() {
           navigator.vibrate(s.buzz.name === me.name && s.buzz.team === me.team ? 200 : [40, 60, 40]);
         }
         if (why === 'refused') { me = {}; keep(); wrong = true; conn = null; }
+        // the room let this page go: the player joined again in another
+        // tab (one without Web Locks) or on another device
+        if (why === 'elsewhere') { away = true; conn = null; }
+        // sent away by the moderator: back to picking a name
+        if (why === 'denied') { denied = me.name; delete me.name; keep(); conn = null; }
+        if (why === 'hello') denied = null;
         draw();
       };
       // the demo tournament's rooms are played in the page by stand-ins
@@ -340,11 +417,12 @@ function tabsHtml() {
 }
 
 function draw() {
+  markFocus();
   if (!me.pw) {
     panel.innerHTML = `<form class="bzjoin">
       <p class="bzhelp">Enter the buzzer password from your tournament director.</p>
       <label for="bzpw">Password</label>
-      <div class="bzrow"><input id="bzpw" type="password" autocomplete="off" autocapitalize="off"><button class="primary">Join</button></div>
+      <div class="bzrow"><input id="bzpw" ${CODE_FIELD}><button class="primary">Join</button></div>
       ${wrong ? '<div class="bad">Wrong password.</div>' : ''}</form>`;
     return;
   }
@@ -352,7 +430,7 @@ function draw() {
   if (!me.team || !me.name) {
     const items = page.teams().flatMap((t) => t.players.map((name) => ({ name, team: t.name })))
       .sort((x, y) => x.team.localeCompare(y.team) || x.name.localeCompare(y.name));
-    panel.innerHTML = `<div class="bzstep bzwhostep"><p class="bzhelp">Select your name.</p>${pickerHtml('bzwho', items, -1)}</div>`;
+    panel.innerHTML = `<div class="bzstep bzwhostep">${denied ? `<div class="bad">The moderator didn't let you in as ${esc(denied)}.</div>` : ''}<p class="bzhelp">Select your name.</p>${pickerHtml('bzwho', items, -1)}</div>`;
     const btn = panel.querySelector('#bzwho');
     btn.textContent = 'Search players';
     btn.classList.add('empty');
@@ -392,11 +470,14 @@ function draw() {
       <button class="linkbtn" data-leave>Leave</button>
     </div>`);
   put('score', scoreHtml());
-  put('well', `<div class="bzwell s-${shape.v.toLowerCase()}"><button class="bzbtn${!st.live ? ' off' : look === 'mine' ? ' mine' : look === 'locked' ? ' locked' : ''}">
-      <span>${!st.live ? (been ? 'Reconnecting' : 'Connecting') : look === 'mine' ? 'Buzzed' : look === 'locked' ? 'Locked' : 'Buzz'}</span>
-      ${look || !st.live ? '' : '<kbd>Space</kbd>'}
+  const out = away || st.waiting || !st.live;
+  put('well', `<div class="bzwell s-${shape.v.toLowerCase()}"><button class="bzbtn${out ? ' off' : look === 'mine' ? ' mine' : look === 'locked' ? ' locked' : ''}">
+      <span>${away ? 'Buzzer in use' : st.waiting ? 'Waiting' : !st.live ? (been ? 'Reconnecting' : 'Connecting') : look === 'mine' ? 'Buzzed' : look === 'locked' ? 'Locked' : 'Buzz'}</span>
+      ${look || out ? '' : '<kbd>Space</kbd>'}
     </button></div>`, true);
-  put('down', !st.live && been ? '<div class="bzdown" role="status">Disconnected. Press to retry.</div>' : '');
+  put('down', away ? '<div class="bzdown" role="status">Open in another tab or device. Press to use it here.</div>'
+    : st.waiting ? '<div class="bzdown" role="status">Your name is in use on another device. Waiting for the moderator to let you in.</div>'
+    : !st.live && been ? '<div class="bzdown" role="status">Disconnected. Press to retry.</div>' : '');
   put('order', orderHtml(st.list, label));
   put('tabs', tabsHtml());
   putPane(pane);
@@ -404,6 +485,10 @@ function draw() {
 }
 
 function press(at = null) {
+  if (away) { takeHere(); return; }
+  // the name is in the room from another device: a press asks the room
+  // again (the other device may have gone quiet); the moderator can let it in
+  if (st.waiting) { if (conn && conn.rejoin) conn.rejoin(); return; }
   // disconnected: a press tries the connection again at once
   if (conn && !st.live) { conn.retry(); return; }
   // a press behind someone else's buzz still joins the order, once
@@ -498,7 +583,7 @@ function wirePanel() {
     wrong = !ok;
     draw();
   });
-  const goRoom = (el) => { const r = Number(el.dataset.goroom); if (r !== me.room) { me.room = r; keep(); enter(); } };
+  const goRoom = (el) => toRoom(Number(el.dataset.goroom));
   panel.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.matches('tr[data-goroom]')) goRoom(e.target);
   });
@@ -536,19 +621,29 @@ function wirePanel() {
     if (e.target.matches('[data-sheetby]')) { sheetBy.v = e.target.value; draw(); return; }
     if (e.target.matches('[data-bzcolors]')) { colors.v = e.target.value; paint(); draw(); return; }
     if (e.target.id !== 'bzroomsel') return;
-    me.room = Number(e.target.value); keep(); enter();
+    toRoom(Number(e.target.value));
   });
   // Space buzzes on a laptop, on the way down or the way up as chosen,
-  // unless a field has the keyboard or the buzzer isn't showing
+  // unless a field being typed in has the keyboard or the buzzer isn't
+  // showing. A setting just picked (a select, the volume, a checkbox) keeps
+  // the keyboard, and Space still buzzes there rather than opening it.
+  const typing = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA'
+    || (el.tagName === 'INPUT' && /^(text|search|password|email|number|url|tel)$/.test(el.type)));
   const spaceBuzz = (e) => {
-    if (e.code !== 'Space' || e.repeat || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    if (e.code !== 'Space' || e.repeat || typing(document.activeElement)) return;
     if (!panel.isConnected || panel.closest('[hidden]') || !conn) return;
     e.preventDefault();
     if (e.type === (when.space.v === 'press' ? 'keydown' : 'keyup')) press();
   };
   addEventListener('keydown', spaceBuzz);
   addEventListener('keyup', spaceBuzz);
+  // Space reaches the buzzer only while its window has the keyboard; with
+  // a call or a chat clicked into, it doesn't, and the button shows it
+  addEventListener('focus', markFocus);
+  addEventListener('blur', markFocus);
+  document.addEventListener('visibilitychange', markFocus);
 }
+function markFocus() { panel.classList.toggle('bznofocus', !document.hasFocus()); }
 
 /**
  * Put the buzzer on the public page, or bring it up to date: pubview.js
@@ -623,7 +718,9 @@ export function mountBuzzer(p) {
     sheet.innerHTML = '<button class="bzclose" aria-label="Close">×</button>';
     sheet.append(panel);
     document.body.append(fab, sheet);
-    fab.onclick = () => { sheet.hidden = false; place(); };
+    // opened in a tab without the room (the buzzer was in another, since
+    // closed): it joins now
+    fab.onclick = () => { sheet.hidden = false; place(); if (!conn && !away && me.pw && me.team && me.name) enter(); };
     // a link with ?buzzer opens on the buzzer (the Tutorials page's demo link)
     if (new URLSearchParams(location.search).has('buzzer') && p.on()) sheet.hidden = false;
     sheet.querySelector('.bzclose').onclick = () => { note(); sheet.hidden = true; };

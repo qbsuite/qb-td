@@ -1,3 +1,25 @@
+Release Notes for 12/11/2026
+
+[ PUBLIC PAGE ]
+- The browser's Back and Forward buttons move between tabs, stats pages and the links followed in them.
+- Reloading the page keeps its tab, stats page and scroll.
+
+[ STATS ]
+- With the New layout, a score on the Schedule opens its box score while only the prelims are played.
+
+[ BUZZER ]
+- A dashed ring around the buzzer shows when its window isn't active, so Space won't buzz.
+- Space buzzes after picking a setting, as it does anywhere else on the page.
+- The tournament page opened in another tab no longer disconnects the buzzer. A press there moves the buzzer to that tab.
+- A player's name can't be taken from another device while they're in the room. The other device waits to be let in.
+- Go to room on the Schedule tab, or another room picked at the top, opens the Room tab with the buzzer in view.
+
+[ READER ]
+- Buzzer card: a player waiting on another device is listed, with Let in and Deny.
+
+[ MISC ]
+- Browsers and password managers no longer offer to save the buzzer, buzzpoints or scoresheet password.
+
 Release Notes for 12/8/2026
 
 [ ROOM PAGE ]

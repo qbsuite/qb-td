@@ -445,3 +445,18 @@ div.bzscore { cursor: default; }
 .bzcustom input[type="color"] { width: 34px; height: 24px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
 .bzsim { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -12px; color: var(--muted); font-size: 12px; cursor: pointer; }
 .bzsim input { margin: 0; }
+
+/* ---------- 12/11: Space while the window doesn't have the keyboard ----------
+   (bznofocus: buzzer_pub.js markFocus): a dashed ring, the Space key struck
+   through. Only where there's a Space key, and only while it would buzz. */
+@media (hover: hover) and (pointer: fine) {
+  .bzp.bznofocus .bzbtn:has(kbd) { outline: 3px dashed var(--warn); outline-offset: 7px; }
+  .bzp.bznofocus .bzbtn kbd { opacity: .55; text-decoration: line-through; text-decoration-thickness: 2px; }
+}
+
+/* ---------- 12/11: a player waiting to be let in (buzzer_read.js askHtml) ---------- */
+.bz-card .bzask { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.bz-card .bzaskhead { font-size: 12px; color: var(--muted); }
+.bz-card .bzaskrow { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.bz-card .bzaskrow b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-card .bzaskrow button { flex: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 600; }

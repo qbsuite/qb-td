@@ -8,7 +8,7 @@
 // frame goes around the page from the first buzz until Clear. A buzz also
 // readies that player in MODAQ's own menu: click the word they buzzed on
 // and their Correct / Wrong choices are already open.
-import { joinRoom, playSound, shortNames, teamSound, teamSoundsHtml, wireTeamSounds, orderHtml, teamsHtml } from './buzzer_client.js';
+import { joinRoom, playSound, shortNames, teamSound, teamSoundsHtml, wireTeamSounds, orderHtml, teamsHtml, esc } from './buzzer_client.js';
 
 /* ---------- what a room link remembers for its game links ---------- */
 
@@ -110,6 +110,10 @@ export function mountBuzzer(info, names) {
 
   // who is in the room, a column a team (buzzer_client.js)
   const listHtml = () => teamsHtml(st.players, label, true);
+  // who waits to join under a name already in the room from another
+  // device (buzzer/worker.js join): the moderator can let them in
+  const askHtml = () => (st.asking && st.asking.length ? `<div class="bzask"><div class="bzaskhead">Joining from another device</div>${st.asking.map((w) => `<div class="bzaskrow">
+    <b title="${esc(w.name)} · ${esc(w.team)}">${esc(label(w.name))}</b><button data-bzallow="${esc(w.id)}">Let in</button><button data-bzdeny="${esc(w.id)}">Deny</button></div>`).join('')}</div>` : '');
 
   function draw() {
     const b = st.buzz;
@@ -122,7 +126,7 @@ export function mountBuzzer(info, names) {
     const down = st.live ? '' : `<div class="bzdown" role="status"><span>${been ? 'Buzzer disconnected' : 'Connecting'}</span>${been ? '<button data-bzretry>Reconnect</button>' : ''}</div>`;
     // the card: who has it and Clear, the buzzes in order, who is in the room
     box.innerHTML = `<div class="bzhead" title="Drag to move"><span class="bzgrip" aria-hidden="true">⋮⋮</span><span class="bztitle">Buzzer</span>${clear}${count}</div>${down}
-    ${orderHtml(st.list, label) || '<div class="bzwho none">No buzz</div>'}${listHtml()}
+    ${orderHtml(st.list, label) || '<div class="bzwho none">No buzz</div>'}${askHtml()}${listHtml()}
     <div class="bzfoot"><button type="button" class="bzgear" data-bzset aria-label="Buzzer sounds" title="Buzzer sounds" aria-expanded="${showSet}">${GEAR}</button></div>
     ${showSet ? teamSoundsHtml(gameTeams) : ''}${CORNERS}`;
     if (pos) place();
@@ -207,6 +211,10 @@ export function mountBuzzer(info, names) {
   box.addEventListener('click', (e) => {
     if (e.target.closest('[data-bzset]')) { showSet = !showSet; draw(); return; }
     if (e.target.closest('[data-bzretry]')) { conn.retry(); return; }
+    const allow = e.target.closest('[data-bzallow]');
+    if (allow) { conn.allow(allow.dataset.bzallow); return; }
+    const deny = e.target.closest('[data-bzdeny]');
+    if (deny) { conn.deny(deny.dataset.bzdeny); return; }
     if (e.target.closest('.bzclear')) conn.clear();
   });
   // C clears, as the button does. MODAQ's own keys are E, N, P, B and 1-5.

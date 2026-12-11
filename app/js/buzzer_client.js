@@ -7,6 +7,21 @@ const SERVER = new URLSearchParams(location.search).get('buzzerws') || BUZZER_WS
 
 const HEARTBEAT_MS = 5000, HEARTBEAT_WAIT_MS = 2500, REBUZZ_MS = 3000, BUZZ_WAIT_MS = 1200, RETRY_MAX_MS = 15000;
 
+// This browser, as the buzzer rooms know it: a player joining under a name
+// already in the room from another browser waits for the moderator
+// (buzzer/worker.js join); from this browser (a reload, another tab) it
+// takes the place of the one before
+let device = null;
+export function deviceId() {
+  if (device) return device;
+  try { device = localStorage.getItem('qbtdDevice'); } catch (e) { /* private */ }
+  if (!device) {
+    device = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem('qbtdDevice', device); } catch (e) { /* private: this page's own */ }
+  }
+  return device;
+}
+
 export function joinRoom({ slug, room, name = '', team = '', token, on }) {
   let ws = null;
   let closed = false;
@@ -17,7 +32,9 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
   let want = 0;      // when a buzz was pressed that the room has not answered yet
   let dropNow = null; // gives up on the current connection and joins again
   let again = null;   // the wait before the next try, while one is being waited out
-  const state = { live: false, players: [], buzz: null, list: [], pending: false, refused: false, over: false };
+  // waiting: this player's name is in the room from another browser, and
+  // this page waits for the moderator; asking (a reader's): who waits
+  const state = { live: false, players: [], buzz: null, list: [], pending: false, refused: false, over: false, waiting: false, asking: [] };
   const tell = (why) => on({ ...state }, why);
   const open = async () => {
     if (closed) return;
@@ -26,6 +43,7 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
     if (closed) return;
     if (!tk) { closed = true; state.refused = true; tell('refused'); return; }
     const q = new URLSearchParams({ name, team, token: tk });
+    if (name) q.set('dev', deviceId());
     ws = new WebSocket(`${SERVER}/t/${encodeURIComponent(slug)}/r/${room}/ws?${q}`);
     let opened = false;
     const sock = ws;
@@ -61,13 +79,20 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
       if (m.t === 'hello' && want && Date.now() - want < REBUZZ_MS && !m.buzz) sock.send(JSON.stringify({ t: 'buzz' }));
       if (m.t !== 'ping' && m.t !== 'players') want = 0;
       if (m.t === 'ping') { ws.send(JSON.stringify({ t: 'pong', n: m.n })); return; }
+      // the name is in the room from another browser: wait to be let in
+      if (m.t === 'taken') { state.waiting = true; tell('taken'); return; }
+      // let in: join again, and the room takes this browser
+      if (m.t === 'allowed') { state.waiting = false; drop('allowed'); return; }
+      if (m.t === 'waiting') { state.asking = m.list || []; tell('waiting'); return; }
+      // sent away by the moderator: nothing to rejoin
+      if (m.t === 'denied') { closed = true; state.waiting = false; state.live = false; clearInterval(beat); clearTimeout(owed); tell('denied'); try { ws.close(); } catch (e2) { /* gone */ } return; }
       // this player joined again somewhere else: this page steps aside
       if (m.t === 'elsewhere') { closed = true; state.live = false; clearInterval(beat); clearTimeout(owed); tell('elsewhere'); try { ws.close(); } catch (e2) { /* gone */ } return; }
       // the room stopped hearing this page's heartbeat and let it go
       if (m.t === 'rejoin') { drop('rejoin'); return; }
       // the tournament's links closed: the room is over, nothing to rejoin
       if (m.t === 'over') { closed = true; state.live = false; state.over = true; tell('over'); try { ws.close(); } catch (e2) { /* gone */ } return; }
-      if (m.t === 'hello') { state.players = m.players; state.buzz = m.buzz; state.list = m.list || []; state.pending = false; }
+      if (m.t === 'hello') { state.players = m.players; state.buzz = m.buzz; state.list = m.list || []; state.pending = false; state.waiting = false; if (m.waiting) state.asking = m.waiting; }
       else if (m.t === 'players') state.players = m.players;
       else if (m.t === 'pending') { state.pending = true; state.first = m.team != null ? { name: m.name, team: m.team } : null; }
       else if (m.t === 'buzz') {
@@ -84,7 +109,8 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
       state.live = false;
       state.why = 'closed ' + e.code;
       if (closed) return;
-      if (e.code === 4000) { closed = true; tell('elsewhere'); return; }
+      // 4004: this browser waits again on a newer page
+      if (e.code === 4000 || e.code === 4004) { closed = true; tell('elsewhere'); return; }
       // the tournament's links closed: the room is over, nothing to rejoin
       if (e.code === 4001) { closed = true; state.over = true; tell('over'); return; }
       // refused: two tries and never let in. Once in, a lost network is not a
@@ -120,6 +146,10 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
       setTimeout(() => { if (want === at && !closed && dropNow) dropNow('buzz'); }, BUZZ_WAIT_MS);
     },
     clear: () => send({ t: 'clear' }),
+    allow: (id) => send({ t: 'allow', id }),
+    deny: (id) => send({ t: 'deny', id }),
+    // waiting: ask the room again (the one with the name may have gone quiet)
+    rejoin: () => { if (!closed && dropNow) dropNow('rejoin'); },
     retry,
     close: () => {
       closed = true; clearInterval(beat); clearTimeout(owed); clearTimeout(again);

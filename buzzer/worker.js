@@ -9,7 +9,8 @@
 // free. Billing is connections plus inbound frames at 20:1, so lag probes
 // go out at most once every three minutes per phone, not on each clear.
 //
-//   GET /t/:slug/r/:room/ws?token=&name=&team=
+//   GET /t/:slug/r/:room/ws?token=&name=&team=&dev=
+//   (dev: the player's browser, a random id it keeps: see join)
 //
 // Who may join is the qb-td Worker's call: it checks a player's buzzer
 // password (or a moderator's room link) and signs a join token
@@ -24,7 +25,8 @@
 //
 // Frames (JSON text):
 //   player -> room : {t:'buzz'}  {t:'pong', n}
-//   reader -> room : {t:'clear'}
+//   reader -> room : {t:'clear'}  {t:'allow', id}  let a waiting player in
+//                    {t:'deny', id}   send a waiting player away
 //   any -> Cloudflare : 'hb' (plain text), answered 'hb' without waking the
 //                       room: a page that hears nothing back joins again
 //   room -> all    : {t:'hello', id, you, players, buzz, list}   on joining
@@ -42,6 +44,13 @@
 //                    {t:'clear'}
 //                    {t:'over'}   the tournament's links closed; the room hangs up
 //   room -> one    : {t:'elsewhere'}  this player joined again; step aside
+//                    {t:'taken'}      the name is in the room from another
+//                         browser: this page waits, out of the room, for
+//                         the moderator to let it in
+//                    {t:'allowed'}    let in: join again (and get in)
+//                    {t:'denied'}     sent away by the moderator: pick another name
+//   room -> readers: {t:'waiting', list:[{id, name, team}]}  who waits to be let in
+//                         (also on a reader's hello)
 //                    {t:'rejoin'}     no heartbeat for a while; join again
 //                         (the page hangs up, never the room: see retire())
 //   room -> player : {t:'ping', n}
@@ -107,6 +116,7 @@ export default {
   },
 };
 
+const HANDOVER_MS = 5000; // a player who left: how long their name waits for their own reload
 const STALE_MS = 90000; // heartbeats come every 5 s; a background tab may slow to one a minute
 
 // Team and player names as long as qb-td allows them (worker.js MAX_NAME):
@@ -124,6 +134,7 @@ export class BuzzRoom {
     this.pending = null;     // buzzes inside the open window
     this.buzz = undefined;   // [{name, team}, ...] in order | null; recovered from attachments
     this.closes = undefined; // when the alarm is set for; read back once after a wake
+    this.pins = new Map();   // name\nteam -> {dev, until}: the browser a moderator let in
     // Heartbeat: Cloudflare answers a page's 'hb' with 'hb' itself, without
     // waking the room and at no charge. A page that gets no answer knows its
     // connection is dead and joins again.
@@ -170,6 +181,15 @@ export class BuzzRoom {
     }
   }
 
+  // who waits to be let in under a name taken from another browser
+  waiting(except = null) {
+    return this.open('waiting').filter((ws) => ws !== except).map((ws) => {
+      const a = this.att(ws);
+      return { id: a.id, name: a.name, team: a.team };
+    });
+  }
+  toReaders(obj) { for (const ws of this.open('reader')) this.send(ws, obj); }
+
   players(except = null) {
     return this.open('player').filter((ws) => ws !== except).map((ws) => {
       const a = this.att(ws);
@@ -192,9 +212,10 @@ export class BuzzRoom {
   }
 
   send(ws, obj) { try { ws.send(JSON.stringify(obj)); } catch (e) { /* closing */ } }
+  // the room: its players and readers (not those waiting to be let in)
   all(obj, except = null) {
     const msg = JSON.stringify(obj);
-    for (const ws of this.open()) if (ws !== except) { try { ws.send(msg); } catch (e) { /* closing */ } }
+    for (const ws of [...this.open('player'), ...this.open('reader')]) if (ws !== except) { try { ws.send(msg); } catch (e) { /* closing */ } }
   }
 
   ping(ws, force = false) {
@@ -221,21 +242,42 @@ export class BuzzRoom {
     const name = nameMax(q.get('name'));
     const team = nameMax(q.get('team'));
     if (role === 'player' && !name) return new Response('name needed', { status: 400 });
-    // the same player again (a reload, a second tab): the newer one stays
+    const dev = role === 'player' ? String(q.get('dev') || '').slice(0, 40) : '';
+    // The same player again. From the same browser (a reload, another tab)
+    // the newer one stays. From another browser, the one in the room stays
+    // while it's there: nobody joining under a name knocks its player out.
+    // The newcomer waits instead, for the moderator to let it in (a lost
+    // phone, a laptop swapped for another, someone who took the name
+    // first). One that has gone quiet (a closed laptop, a lost network)
+    // gives way, so a player can move to another device. A page from before
+    // browsers said who they were (no dev) is the same browser, as always.
     if (role === 'player') {
+      const now = Date.now();
+      const key = name + '\n' + team;
+      const pin = this.pins.get(key);
+      if (pin && pin.until < now) this.pins.delete(key);
+      const pinned = this.pins.get(key);
+      const letIn = Boolean(dev && pinned && pinned.dev === dev);
+      // let in for another browser: this one waits until that one is in
+      let taken = Boolean(dev && pinned && pinned.dev !== dev);
       for (const ws of this.open('player')) {
         const a = this.att(ws);
-        if (a.name === name && a.team === team) {
-          this.log('replace', { age: Date.now() - (a.at || 0), state: ws.readyState });
-          this.retire(ws, 'elsewhere', 4000);
-        }
+        if (a.name !== name || a.team !== team || taken) continue;
+        const beat = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+        const there = now - (beat ? beat.getTime() : (a.at || now)) < STALE_MS;
+        if (!letIn && dev && a.dev && a.dev !== dev && there) { taken = true; continue; }
+        this.log('replace', { age: now - (a.at || 0), state: ws.readyState, letIn });
+        this.retire(ws, 'elsewhere', 4000);
       }
+      if (taken) return this.wait(name, team, dev);
+      if (letIn) this.pins.delete(key);
     }
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [role]);
     const bz = this.held();
-    this.save(server, { role, name, team, bz, at: Date.now(), room: this.room });
-    this.send(server, { t: 'hello', id: this.ctx.id.toString().slice(0, 8), you: { role, name, team }, players: this.players(), buzz: bz ? bz[0] : null, list: bz || [] });
+    this.save(server, { role, name, team, dev, bz, at: Date.now(), room: this.room });
+    this.send(server, { t: 'hello', id: this.ctx.id.toString().slice(0, 8), you: { role, name, team }, players: this.players(), buzz: bz ? bz[0] : null, list: bz || [],
+      ...(role === 'reader' ? { waiting: this.waiting() } : {}) });
     if (role === 'player') {
       this.all({ t: 'players', players: this.players() }, server);
       this.ping(server, true);
@@ -288,6 +330,38 @@ export class BuzzRoom {
     return w;
   }
 
+  // A player turned away from a name in use: held outside the room (no buzz
+  // reaches it, it can't buzz), listed to the readers until it is let in,
+  // leaves, or goes quiet. One a browser: its own earlier wait gives way.
+  wait(name, team, dev) {
+    for (const ws of this.open('waiting')) {
+      const a = this.att(ws);
+      if (a.name === name && a.team === team && a.dev === dev) { a.gone = 1; this.save(ws, a); try { ws.close(4004, 'replaced'); } catch (e) { /* gone */ } }
+    }
+    this.log('taken', {});
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, ['waiting']);
+    this.save(server, { role: 'waiting', name, team, dev, id: crypto.randomUUID().slice(0, 8), at: Date.now(), room: this.room });
+    this.send(server, { t: 'taken' });
+    this.toReaders({ t: 'waiting', list: this.waiting() });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // A player who left: after a moment (their own reload comes back within
+  // it), anyone waiting for their name gets it, the newest first, with no
+  // moderator needed
+  handOver(name, team) {
+    if (this.open('player').some((ws) => { const a = this.att(ws); return a.name === name && a.team === team; })) return;
+    const w = this.open('waiting').filter((ws) => { const a = this.att(ws); return a.name === name && a.team === team; })
+      .sort((x, y) => (this.att(y).at || 0) - (this.att(x).at || 0))[0];
+    if (!w) return;
+    const b = this.att(w);
+    this.pins.set(name + '\n' + team, { dev: b.dev, until: Date.now() + 60000 });
+    this.log('handover', {});
+    this.retire(w, 'allowed', 4005);
+    this.toReaders({ t: 'waiting', list: this.waiting() });
+  }
+
   // A connection can die without Cloudflare telling the room. Every page
   // sends a heartbeat every few seconds, so one that has been silent this
   // long is gone: hang up on it and take it off the list.
@@ -302,7 +376,7 @@ export class BuzzRoom {
       this.retire(ws, 'rejoin', 4002);
       gone++;
     }
-    if (gone) { this.log('sweep', { gone }); this.all({ t: 'players', players: this.players() }); }
+    if (gone) { this.log('sweep', { gone }); this.all({ t: 'players', players: this.players() }); this.toReaders({ t: 'waiting', list: this.waiting() }); }
   }
 
   webSocketMessage(ws, raw) {
@@ -314,7 +388,28 @@ export class BuzzRoom {
     if (a.gone) return;
     this.sweep(ws);
 
+    if (a.role === 'waiting') return;
     if (a.role === 'reader') {
+      // let a waiting player in: their browser has the name for a minute,
+      // as long as it takes to join again; the one in the room steps aside then
+      if (msg.t === 'deny') {
+        const w = this.open('waiting').find((x) => this.att(x).id === msg.id);
+        if (!w) return;
+        this.log('deny', {});
+        this.retire(w, 'denied', 4006);
+        this.toReaders({ t: 'waiting', list: this.waiting() });
+        return;
+      }
+      if (msg.t === 'allow') {
+        const w = this.open('waiting').find((x) => this.att(x).id === msg.id);
+        if (!w) return;
+        const b = this.att(w);
+        this.pins.set(b.name + '\n' + b.team, { dev: b.dev, until: now + 60000 });
+        this.log('allow', {});
+        this.retire(w, 'allowed', 4005);
+        this.toReaders({ t: 'waiting', list: this.waiting() });
+        return;
+      }
       if (msg.t !== 'clear') return;
       this.pending = null;
       this.hold(null);
@@ -360,7 +455,11 @@ export class BuzzRoom {
     // finish the close handshake: without the reply the other end waits,
     // then gives up and reports a broken connection
     if (code !== undefined) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code, reason || ''); } catch (e) { /* already closed */ } }
-    if (a.role === 'player' && !a.gone) this.all({ t: 'players', players: this.players(ws) }, ws);
+    if (a.role === 'player' && !a.gone) {
+      this.all({ t: 'players', players: this.players(ws) }, ws);
+      if (this.open('waiting').length) setTimeout(() => this.handOver(a.name, a.team), HANDOVER_MS);
+    }
+    if (a.role === 'waiting' && !a.gone) this.toReaders({ t: 'waiting', list: this.waiting(ws) });
   }
   webSocketError(ws, err) {
     const a = this.att(ws);
