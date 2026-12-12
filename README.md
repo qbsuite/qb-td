@@ -176,7 +176,8 @@ Part of [qbsuite](https://qbsuite.github.io/).
   fresh against the live round, and packet re-uploads or round changes
   can never disturb a game in progress; the room link lists this
   device's in-progress games. The page never polls. Any number of moderators can share one
-  link (game state is per-device), and stats + the `.yft` count only
+  link, each game being its own, and one game can be edited from several
+  devices at once ("Shared games" under "Live pages"); stats + the `.yft` count only
   the latest upload per round + team pair — a re-export corrects a
   game instead of double-counting it. `.json` packets load directly; a
   `.docx` packet is parsed once, by the Worker at upload, through the
@@ -1653,9 +1654,10 @@ hold one WebSocket to it (app/js/live_client.js).
 - **What it costs.** A connection is one Worker request plus a room
   request, and its close another room request; messages out are free,
   heartbeats are answered by Cloudflare without waking the room, and a
-  reader's score frame bills at 1/20 of a request. The room stores
-  nothing (scores live on the reader sockets' attachments) and never
-  hangs up on a socket itself, so it is awake only while it works.
+  reader's score frame bills at 1/20 of a request. Scores live on the
+  reader sockets' attachments, so they store nothing (shared games, below,
+  are what the room writes), and the room never hangs up on a socket
+  itself, so it is awake only while it works.
   Simulated before it was built (qbtd-soak/livesim_1122): 628 sockets in
   one room for an hour cost 0.98 GB-s; 1,000 viewers and a reroute wave,
   see "Measured" below.
@@ -1671,6 +1673,72 @@ hold one WebSocket to it (app/js/live_client.js).
   qb-td" does the same) until it is exported, and leaving asks first
   (read_main.js watchUnsaved compares the game's export with the last one
   uploaded).
+- **Shared games.** A game can be edited from several reader pages at
+  once: a reader and a scorekeeper on two laptops, a laptop taking over
+  from one that died, the TD fixing a mistake while the game is played.
+  The room page lists the games other laptops have in that room ("Another
+  laptop", with a dot while one has it open) and Continue opens one; a
+  game link opened on a device that doesn't have the game fetches it from
+  the room. Beside each game's Continue is whether it is exported and who
+  has it open now ("● Anonymous Axolotl"), else when it last changed
+  ("Updated 3:42 PM": this device's last mark or move, or when the room
+  last saved another's). An open room page follows along: the room sends
+  it the list again whenever a page comes or goes, a game is saved or a
+  score moves. Exported travels with the game (its meta row, sent at once
+  even by a page alone), so all laptops' room pages agree, and a saved
+  game keeps its last score (plain, as the live score is) for the list; a
+  device has a made-up name, as Google Docs gives its anonymous editors
+  ("Anonymous Axolotl": share.js `deviceName`, an animal picked by the
+  browser's own id, so two laptops on one browser differ and each keeps its
+  name), sealed like the rows; the people on a game get colours apart
+  (`colorsFor`), the same on the room page and in the game. A browser's
+  tabs are one person: each page also sends a hash of its browser and the
+  game (`browserTag`, so the room can't follow a browser from game to
+  game), a page shows its own other tab as "You", and the room
+  page lists a browser once however many of its tabs have the game. Each page
+  keeps its own place in the game; the others show beside the game's name
+  as a dot in their colour with their device and the question they are on
+  (pressing one goes there), and the word one has selected is underlined
+  in its colour. The game travels as rows (app/js/share_modaq.js:
+  the meta, the packet with any questions put in, players and format, and
+  one row per question with its events), each encrypted in the browser
+  with a key derived from the room link's secret and the game id
+  (app/js/share.js), so the room holds only ciphertext: never question
+  text, names or marks. The room stamps each row it is sent with a rising
+  number and passes it to the game's other pages; the highest stamp
+  wins, a page waiting on its own row's stamp skips older ones from
+  others, and a page that was offline sends what it changed meanwhile when
+  it rejoins. A question's events go into MODAQ's Cycle in place, so a
+  menu open on it still marks the game. Rows sent live only in the room's
+  memory; the game is written (one row, plus the packet's when it changed)
+  when a page that changed it moves to another question, is hidden or
+  left, or has held a change for 60 s, and when another page joins (a
+  room that slept since lost its memory, and gets the rows back from the
+  pages). The room's games go when the tournament closes. Measured
+  locally (qbtd-soak share sim, 20-question games at 10x speed): about 18
+  rows written a game whether one page or two edit it, about 10 room
+  requests a game alone (5 more than the live score alone) and 19 with a
+  second editor. `tests/share_engine.mjs` checks the sync and the rows
+  without a browser, `tests/e2e_live.js` the room's side, and
+  `tests/e2e_share.mjs` laptops in Chrome.
+- **The TD looking in.** On the Live Hub, a room's line shows its live
+  score (a room with nothing scheduled too) with an arrow while a game is
+  read there; pressing it opens a panel (app/js/hubpeek.js; TRIAL
+  `?peek=popup` shows it in a popup instead; a line in a column too narrow
+  for the sheet, as the pools' groups side by side are, opens the popup) with the game's live sheet by
+  player, who has it open, and Follow in MODAQ. The live room tells the hub
+  alone which game a room's score is (`g` on its scores) and who is on each
+  room's games (`g.live`, and `live` in its hello); the hub has the rooms'
+  links, so it opens the names. Follow in MODAQ opens the game with `watch=1`:
+  the others see "TD", a bar switches it between Read-only (dark, with
+  Follow) and Editing (in the warning colour; following stops), the page
+  in Read-only
+  follows one moderator wherever they go, back to an earlier question too
+  ("Following Anonymous Ibis": whoever has been on the game the longest,
+  or the one whose chip the TD pressed), nothing in MODAQ but Previous and Next
+  does anything (Previous or Next stops following), it sends no rows, no
+  live score and owes no export; Editing makes it an ordinary page of the
+  game, and Read-only again makes it watch again.
 - **Keeping connections few.** Tabs of one browser share one socket (a Web
   Lock picks the tab that holds it). A connection that drops while no tab
   of the tournament is visible is reopened only when one is. Rejoins wait
@@ -1687,8 +1755,11 @@ hold one WebSocket to it (app/js/live_client.js).
   the class), then qb-td with `LIVE_ROOMS = "1"` (worker/wrangler.toml).
   Without it no page gets a token, and every page behaves as before.
 - **Locally.** Run both Workers with the same `BUZZER_SECRET` in their
-  `.dev.vars`; pages take `?server=` and `?buzzerws=`. `tests/e2e_live.js`
-  checks the tokens, notices, scores, refusals and the cap against them.
+  `.dev.vars`; pages take `?server=` and `?buzzerws=` (a room link keeps
+  both in its game links). `tests/e2e_live.js` checks the tokens, notices,
+  scores, shared games, refusals and the cap against them, and
+  `tests/e2e_share.mjs` shared games in Chrome. `--var METER:1` on the
+  buzzer Worker logs what each frame and save costs (`meter` lines).
 
 ## Reopening a tournament (operator runbook)
 

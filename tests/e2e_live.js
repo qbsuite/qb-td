@@ -7,7 +7,8 @@
 // each role gets its token where it should and nowhere else, the hub
 // hears uploads, starts and the TD's own changes, scores reach the hub
 // and the public page and end with the game, a bad or borrowed token is
-// refused, and viewers past the day's cap are turned away.
+// refused, shared games pass between their pages and stay in their room,
+// and viewers past the day's cap are turned away.
 import { call, tick, ok, summary, d1exec } from './e2e_lib.js';
 
 const BUZZ = process.env.QBTD_BUZZ || 'ws://127.0.0.1:8889';
@@ -164,6 +165,114 @@ let bz = null;
 for (let i = 0; i < 120 && !bz; i++) { bz = heard.find((m) => m.t === 'buzz'); if (!bz) await sleep(25); }
 ok('a buzz names the 120-character player and team whole', bz && bz.name === longPlayer && bz.team === longName, bz && [bz.name.length, bz.team.length]);
 p1.close(); p2.close();
+
+// shared games (LiveRoom "Shared games"): rows are opaque to the room; it
+// stamps them, passes them to the game's other pages, and writes on a keep
+{
+  const sc2 = (await call('/b/' + rooms[1].secret)).body.rt;
+  const ed1 = join(slug, sc.token), ed2 = join(slug, sc.token), ed3 = join(slug, sc.token), far = join(slug, sc2.token);
+  await Promise.all([ed1.ready, ed2.ready, ed3.ready, far.ready]);
+  const send = (e, m) => e.ws.send(JSON.stringify(m));
+  const g = 'e2eshare' + Math.random().toString(36).slice(2, 6);
+  send(ed1, { t: 'g.join', g, p: 'pageone1', since: 0, q: 1, w: -1 });
+  const doc1 = await ed1.wait((m) => m.t === 'g.doc');
+  ok('a page joining a new game gets an empty copy and nobody else', doc1 && doc1.g === g && doc1.rows.length === 0 && doc1.peers.length === 0, doc1);
+  send(ed1, { t: 'g.put', n: 1, rows: [{ k: 'm', v: 'META-CIPHER' }, { k: 'c0', v: 'ROW0' }, { k: 'pk', v: 'P'.repeat(200000) }] });
+  const ok1 = await ed1.wait((m) => m.t === 'g.ok' && m.n === 1);
+  ok('a put is stamped, rising, the large packet row too', ok1 && ok1.rows.length === 3 && ok1.rows[0].s < ok1.rows[1].s && ok1.rows[1].s < ok1.rows[2].s, ok1);
+  send(ed1, { t: 'g.put', n: 2, rows: [{ k: 'nope', v: 'x' }, { k: 'c1', v: 42 }, { k: 'c999', v: 'x' }] });
+  const ok2 = await ed1.wait((m) => m.t === 'g.ok' && m.n === 2);
+  ok('rows by any other name, or not text, are dropped', ok2 && ok2.rows.length === 1 && ok2.rows[0].k === 'c999', ok2);
+  const stamps = Object.fromEntries([...ok1.rows, ...ok2.rows].map((r) => [r.k, r.s]));
+  send(ed1, { t: 'g.keep', rows: [{ k: 'm', s: stamps.m, v: 'META-CIPHER' }, { k: 'c0', s: stamps.c0, v: 'ROW0' }, { k: 'pk', s: stamps.pk, v: 'P'.repeat(200000) }] });
+  await sleep(300);
+  send(ed2, { t: 'g.join', g, p: 'pagetwo2', d: 'DEVICE-TWO', since: 0, q: 3, w: 7 });
+  const doc2 = await ed2.wait((m) => m.t === 'g.doc');
+  ok('a second page gets the game\'s rows and who is there', doc2 && doc2.rows.length === 4 && doc2.rows.find((r) => r.k === 'm').v === 'META-CIPHER'
+    && JSON.stringify(doc2.peers) === JSON.stringify([{ id: 'pageone1', q: 1, w: -1 }]), doc2);
+  const seen = await ed1.wait((m) => m.t === 'g.peer');
+  ok('and the first page hears it came, on question 3 at word 7, with its device', seen && seen.id === 'pagetwo2' && seen.q === 3 && seen.w === 7 && seen.d === 'DEVICE-TWO', seen);
+  send(ed2, { t: 'g.join', g, p: 'pagetwo2', since: stamps.c0, q: 3, w: 7 });
+  const doc2b = await ed2.wait((m) => m.t === 'g.doc' && m !== doc2);
+  ok('rejoining with since gets only the newer rows', doc2b && doc2b.rows.map((r) => r.k).sort().join() === 'c999,pk', doc2b && doc2b.rows.map((r) => r.k));
+  ed1.got.length = 0;
+  send(ed2, { t: 'g.put', n: 1, rows: [{ k: 'c0', v: 'ROW0-B' }] });
+  const rows = await ed1.wait((m) => m.t === 'g.rows');
+  ok('a put reaches the game\'s other page with its stamp', rows && rows.rows[0].k === 'c0' && rows.rows[0].v === 'ROW0-B' && rows.rows[0].s > stamps.pk, rows);
+  send(ed2, { t: 'g.here', q: 4, w: -1 });
+  ok('and so does where a page is', !!(await ed1.wait((m) => m.t === 'g.peer' && m.q === 4)));
+  // a page of another room can't read or write it
+  send(far, { t: 'g.join', g, p: 'farpage1', since: 0, q: 1, w: -1 });
+  ok('another room\'s page is turned away', !!(await far.wait((m) => m.t === 'g.no' && m.g === g)) && !far.got.some((m) => m.t === 'g.doc'));
+  send(far, { t: 'g.put', n: 1, rows: [{ k: 'c0', v: 'EVIL' }] });
+  ok('and its puts go nowhere', !(await far.wait((m) => m.t === 'g.ok', 600)) && !ed1.got.some((m) => m.t === 'g.rows' && m.rows.some((r) => r.v === 'EVIL')));
+  // the room's list of saved games, with who has each open
+  send(ed3, { t: 'g.list' });
+  const list = await ed3.wait((m) => m.t === 'g.games');
+  const mine = list && list.games.find((x) => x.g === g);
+  ok('the room lists its saved games, the m row, how many pages have each open, their devices and when it was saved', mine && mine.v === 'META-CIPHER' && mine.eds === 2
+    && JSON.stringify(mine.who) === '[{"d":"DEVICE-TWO"}]' && Number.isSafeInteger(mine.up) && mine.up <= Date.now(), list);
+  send(far, { t: 'g.list' });
+  const farList = await far.wait((m) => m.t === 'g.games');
+  ok('another room\'s list doesn\'t have it', farList && !farList.games.some((x) => x.g === g), farList);
+  // the same page on a new socket is one page; its old socket closing says nothing
+  const ed2b = join(slug, sc.token);
+  await ed2b.ready;
+  ed3.got.length = 0;
+  send(ed2b, { t: 'g.join', g, p: 'pagetwo2', since: 0, q: 4, w: -1 });
+  await ed2b.wait((m) => m.t === 'g.doc');
+  const pushed = await ed3.wait((m) => m.t === 'g.games');
+  ok('a room page that asked for the list gets it again when a page joins a game, without asking', pushed && pushed.games.some((x) => x.g === g), pushed);
+  ed1.got.length = 0;
+  ed2.ws.close(1000);
+  ok('a page that rejoined on a new socket stays when its old one closes', !(await ed1.wait((m) => m.t === 'g.gone', 800)));
+  ed2b.ws.close(1000);
+  const gone = await ed1.wait((m) => m.t === 'g.gone');
+  ok('and goes when that one does', gone && gone.id === 'pagetwo2', gone);
+  // the TD's hub: which game a room's score is, and who is on the room's games
+  {
+    const tdw = join(slug, td.token);
+    await tdw.ready;
+    const hello = await tdw.wait((m) => m.t === 'hello');
+    ok('the hub\'s hello lists the games being edited, by room', hello && hello.live && Array.isArray(hello.live[rooms[0].id])
+      && hello.live[rooms[0].id].some((x) => x.g === g && x.eds >= 1), hello && hello.live);
+    send(ed1, { t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 10, sb: 0, tu: 2, of: 20 });
+    const fr = await tdw.wait((m) => m.t === 'score' && m.sa === 10);
+    ok('the hub\'s scores say which game they are', fr && fr.g === g, fr);
+    const vs = await viewer.wait((m) => m.t === 'score' && m.sa === 10);
+    ok('a viewer\'s don\'t', vs && !('g' in vs), vs);
+    tdw.got.length = 0;
+    const t3 = join(slug, sc.token);
+    await t3.ready;
+    send(t3, { t: 'g.join', g, p: 'pagethree', d: 'DEVICE-THREE', since: 0, q: 1, w: -1 });
+    const gl = await tdw.wait((m) => m.t === 'g.live' && m.room === rooms[0].id);
+    ok('a page coming to a game tells the hub who is on it', gl && gl.games.some((x) => x.g === g && x.who.some((w) => w.d === 'DEVICE-THREE')), gl);
+    tdw.got.length = 0;
+    t3.ws.close(1000);
+    const gl2 = await tdw.wait((m) => m.t === 'g.live' && m.room === rooms[0].id);
+    ok('and going from it', gl2 && !gl2.games.some((x) => x.who.some((w) => w.d === 'DEVICE-THREE')), gl2);
+    tdw.ws.close(1000);
+  }
+  // two tabs of one browser (the same v) are one device in the list, and each tab hears the other's v
+  {
+    const t1 = join(slug, sc.token), t2 = join(slug, sc.token);
+    await Promise.all([t1.ready, t2.ready]);
+    const g2 = g + 'tabs';
+    send(t1, { t: 'g.join', g: g2, p: 'tabone11', d: 'SEALED-A', v: 'browserAAA1', since: 0, q: 1, w: -1 });
+    await t1.wait((m) => m.t === 'g.doc');
+    send(t1, { t: 'g.put', n: 1, keep: true, rows: [{ k: 'm', v: 'M2' }] });
+    await t1.wait((m) => m.t === 'g.ok');
+    send(t2, { t: 'g.join', g: g2, p: 'tabtwo22', d: 'SEALED-A2', v: 'browserAAA1', since: 0, q: 2, w: -1 });
+    const d2 = await t2.wait((m) => m.t === 'g.doc');
+    ok('a second tab hears the first, with the same browser tag', d2 && d2.peers.length === 1 && d2.peers[0].v === 'browserAAA1', d2 && d2.peers);
+    send(ed3, { t: 'g.list' });
+    const l2 = await ed3.wait((m) => m.t === 'g.games' && m.games.some((x) => x.g === g2 && x.eds === 2));
+    const it = l2 && l2.games.find((x) => x.g === g2);
+    ok('the list counts both tabs open but names the browser once', it && it.eds === 2 && it.who.length === 1 && it.who[0].v === 'browserAAA1', it);
+    t1.ws.close(1000); t2.ws.close(1000);
+  }
+  for (const e of [ed1, ed3, far]) e.ws.close(1000);
+}
 
 // the day's cap: this run's viewers so far are viewer, late and after
 let refused = 0; let n = 3;

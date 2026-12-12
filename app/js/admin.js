@@ -50,6 +50,7 @@ import { renderSchedStep, schedEscape } from './schededit.js';
 import { bracketModel, bracketRounds, bracketInfo, maxRound, phaseOfRound, roomIndexOf, followRoomRename, roomRound, roomBracket, gameIn, advanceAll, slotLabel, liveLayout } from '../engine/brackets.js';
 import { buzzCredentials, sha256Hex } from './buzzkey.js';
 import { exampleSheetHtml } from './sheetview.js';
+import { makePeek } from './hubpeek.js';
 import { busy } from './busy.js';
 import { ICON, named } from './icons.js';
 import { protestRows, swingLines, qLabel, RULINGS, rulingLabel, fileSummary as uploadedSummary } from './protests.js';
@@ -510,14 +511,22 @@ async function showDetail(quiet = false, held = null) {
 // tab's change, a deploy) and refreshes then, and it shows each room's
 // running score while a game is played. The timed refresh stays as the
 // backstop, every 10 minutes while the room is reachable.
-let hubLive = new Map(); // room id (bucket) -> {round, a, b, sa, sb, tu, of}
+let hubLive = new Map(); // room id (bucket) -> {round, a, b, sa, sb, tu, of, sh, pl, g}
+let hubGames = new Map(); // room id -> the games edited there now [{g, eds, who}] (LiveRoom g.live)
 let hubLiveUp = false;
 let hubLiveStop = null;
+// pressing a live room's line looks in on its game (hubpeek.js)
+const peek = makePeek({
+  rooms: () => (lastDetail && lastDetail.buckets) || [],
+  scores: () => hubLive, games: () => hubGames, readLink,
+  round: () => (lastDetail && lastDetail.tournament ? lastDetail.tournament.current_round : 0),
+});
 let hubKick = null;      // the boot block's refresh, run now
 function ensureHubLive(t) {
   if (hubLiveStop || !t.rt) return;
-  hubLiveStop = watchLive({ slug: t.slug, rt: t.rt, role: 'td', on: (why, scores) => {
-    if (why === 'scores') { hubLive = scores; patchLiveScores(); return; }
+  hubLiveStop = watchLive({ slug: t.slug, rt: t.rt, role: 'td', on: (why, scores, msg) => {
+    if (why === 'scores') { hubLive = scores; patchLiveScores(); peek.draw(); return; }
+    if (why === 'games') { hubGames = msg; peek.draw(); return; }
     if (why === 'live' || why === 'back') hubLiveUp = true;
     if (why === 'down' || why === 'fallback' || why === 'over') hubLiveUp = false;
     if ((why === 'rev' || why === 'pub' || why === 'back') && hubKick) hubKick();
@@ -530,13 +539,14 @@ function ensureHubLive(t) {
 // reading an earlier round shows that game's score here, with its round.
 // A room with no game in the open round (a bye, or the rooms a Finals
 // round leaves out while they read the last prelim round) passes no
-// teams: "No game this round" until a score of its arrives.
-function plannedHtml(bid, round, [ta, tb]) {
+// teams: "No game this round" until a score of its arrives. A room with
+// nothing scheduled (no schedule at all) says `none` until one does.
+function plannedHtml(bid, round, [ta, tb], none = '') {
   const s = hubLive.get(bid);
-  const at = `data-lp="${bid}" data-lpr="${round}" data-lpa="${esc(ta)}" data-lpb="${esc(tb)}"`;
+  const at = `data-lp="${bid}" data-lpr="${round}" data-lpa="${esc(ta)}" data-lpb="${esc(tb)}"${none ? ` data-lpn="${esc(none)}"` : ''}`;
   if (!s || !(s.round <= round)) {
     return ta || tb ? `<span ${at}>${esc(ta)} <span class="muted">v</span> ${esc(tb)}</span>`
-      : `<span ${at}><span class="muted">No game this round</span></span>`;
+      : `<span ${at}><span class="muted">${esc(none || 'No game this round')}</span></span>`;
   }
   // the planned teams, either way round; a room reading another matchup
   // (or a placeholder still in the schedule) shows the teams it reads
@@ -549,7 +559,7 @@ function plannedHtml(bid, round, [ta, tb]) {
 // a score arrived: redraw only the planned lines, never the page under the TD
 function patchLiveScores() {
   for (const el of document.querySelectorAll('[data-lp]')) {
-    const html = plannedHtml(Number(el.dataset.lp), Number(el.dataset.lpr), [el.dataset.lpa, el.dataset.lpb]);
+    const html = plannedHtml(Number(el.dataset.lp), Number(el.dataset.lpr), [el.dataset.lpa, el.dataset.lpb], el.dataset.lpn || '');
     const tmp = document.createElement('span');
     tmp.innerHTML = html;
     el.replaceWith(tmp.firstChild);
@@ -2444,7 +2454,7 @@ function liveBracketsHtml(bk, fileLinks) {
     const part = r.state === 'partial' ? unfinishedOf(r.sum) : null;
     const title = r.note || (part ? unfinishedTitle(part) : r.state === 'in' ? 'Game in' : r.state === 'started' ? 'Started, not uploaded' : 'Not started');
     const mark = !r.game ? '' : r.note ? '!' : part ? pieMark(part) : r.state === 'in' ? '&#10003;' : r.state === 'started' ? '&#9675;' : '&ndash;';
-    return `<div class="brow ${r.game ? '' : 'bye'}" data-room="${r.b.id}">
+    return `<div class="brow ${r.game ? '' : 'bye'}" data-room="${r.b.id}" data-peek="${r.b.id}">
       <span class="bgame"><span class="bteams">${game}</span>
         <span class="broom">${esc(r.b.room_name)}<span class="lacts">${acts}</span></span>
         ${r.note ? `<span class="bnote">${esc(r.note)}</span>` : ''}</span>
@@ -2789,13 +2799,14 @@ function renderLive(a, t, buckets, rounds, files, settings, missing) {
               : intake.expected ? `<span class="muted">${Math.max(0, intake.got - liveRows.filter((r) => r.state === 'partial').length)}/${intake.expected} in${
                 inProgress(liveRows)}</span>` : ''}</div>
           ${bk ? liveBracketsHtml(bk, fileLinks) : liveRows.length ? liveRows.map((r) => `
-          <div class="lrow ${r.bye ? 'bye' : ''}">
+          <div class="lrow ${r.bye ? 'bye' : ''}" data-peek="${r.b.id}">
             <span class="lroom">${esc(r.b.room_name)}</span>
             <span class="lgame">${r.sum
               ? gameLine(r.sum, r.file) + unfinishedNote(r.sum)
               : r.bye ? plannedHtml(r.b.id, t.current_round, ['', ''])
               : r.planned ? plannedHtml(r.b.id, t.current_round, r.planned)
-              : '<span class="muted">No game yet</span>'}
+              // nothing scheduled: its live score once it reads a game
+              : plannedHtml(r.b.id, t.current_round, ['', ''], 'No game yet')}
               ${r.openProt ? `<button class="linkbtn warntext" data-goto="protdrawer">protest</button>` : ''}
               ${r.file && r.file.error ? `<span class="warntext">${esc(r.file.error)}</span>` : ''}</span>
             <span class="lacts">${r.file
@@ -2913,6 +2924,7 @@ function renderLive(a, t, buckets, rounds, files, settings, missing) {
         </div>
       </aside>
     </div>`;
+  peek.draw();
 
   if ($('gosetup')) $('gosetup').onclick = () => { curView = 'setup'; render(); };
   // uploads grid: a cell opens its files under its row; one at a time

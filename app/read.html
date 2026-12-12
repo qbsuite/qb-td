@@ -13,15 +13,30 @@
 <body>
 <div id="unsaved" class="unsavedstrip" hidden>Changes are unsaved. Press <button id="unsavedbtn" class="stripbtn">Export</button> or &ldquo;Upload to qb-td&rdquo; at the top to export to qb-td.</div>
 <div id="endcue" class="endstrip" hidden>Last question: press <b>Export&hellip;</b> when the game is over.</div>
+<div id="watchbar" class="watchbar" hidden><span class="modeseg" role="group" aria-label="Mode"><button id="modero" aria-pressed="true">Read-only</button><button id="modeed" aria-pressed="false">Editing</button></span><button id="watchfollow" class="stripbtn" aria-pressed="true">Following</button></div>
 <div id="teststrip" class="teststrip" hidden><b>This is a test room.</b> Please do not send this link to moderators. Games that are exported from test rooms are NOT saved.</div>
 <header class="rbar">
   <h1 id="tname">qb-td</h1>
   <span id="room" class="sub"></span>
   <span id="game" class="sub"></span>
   <span id="testtag" class="sub testtag" hidden>Test game</span>
+  <span id="peers" class="peers" hidden></span>
   <span class="spacer"></span>
   <a id="newgame" href="#">New game</a>
 </header>
+<!-- moderators' first look at shared games (read_main shareIntro): once a browser -->
+<div id="shareintro" class="modalback shareintro" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="shareintrohead">
+    <h2 id="shareintrohead">Real-time collaboration in MODAQ is now implemented.</h2>
+    <figure data-step="0"><video data-src="img/share-follow.mp4" poster="img/share-follow.jpg" loop muted playsinline></video>
+      <figcaption>Press a mod&rsquo;s icon to go to the question that they are on.</figcaption></figure>
+    <figure data-step="1" hidden><video data-src="img/share-live.mp4" poster="img/share-live.jpg" loop muted playsinline></video>
+      <figcaption>To keep score on a second laptop, press Continue. Edits made will show up on both MODAQs.</figcaption></figure>
+    <div class="introfoot"><span class="introdots" aria-hidden="true"><i class="on"></i><i></i></span>
+      <button class="linkbtn" id="shareintroback" hidden>Back</button>
+      <button class="primary" id="shareintronext">Next</button><button class="primary" id="shareintrook" hidden>Got it</button></div>
+  </div>
+</div>
 <div class="rmsg">
   <div id="msg"></div>
   <div id="notfound" hidden>

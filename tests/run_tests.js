@@ -1096,6 +1096,40 @@ test('savedGames: this device first (newest first), then the upload, unless a ga
   assert.equal(savedGames([{ id: 'x', round: 3, a: 'A', b: 'B', started: 0 }], [], 3)[0].score, null);
 });
 
+test('savedGames: games another laptop keeps in the live room, after this device\'s, standing in for their upload', () => {
+  const metas = [{ id: 'g1', round: 6, a: 'A', b: 'B', started: 5, sc: [10, 0], at: 2, of: 20 }];
+  const games = [{ id: 7, round: 6, teams: ['C', 'D'], score: [70, 100], progress: { at: 10, of: 20 }, game: true }];
+  const shared = [
+    { id: 'g1', round: 6, teams: ['A', 'B'], score: [10, 0], at: 2, of: 20, eds: 1, started: 5 }, // this device's own
+    { id: 's1', round: 6, teams: ['C', 'D'], score: [80, 100], at: 11, of: 20, eds: 2, who: ['Chrome on Mac', 'Edge on Windows'], upId: 7, started: 3 },
+    { id: 's0', round: 6, teams: ['E', 'F'], score: null, at: null, of: null, eds: 0, started: 1 },
+    { id: 's9', round: 5, teams: ['G', 'H'], eds: 0, started: 9 },
+  ];
+  const rows = savedGames(metas, games, 6, { shared });
+  assert.deepEqual(rows.map((r) => [r.src, r.id]), [['device', 'g1'], ['shared', 's1'], ['shared', 's0']]);
+  assert.deepEqual(rows[1], { src: 'shared', id: 's1', teams: ['C', 'D'], score: [80, 100], at: 11, of: 20, final: false, clean: null, eds: 2,
+    who: ['Chrome on Mac', 'Edge on Windows'], updated: null });
+  assert.deepEqual(rows[2].who, [], 'a game nobody has open names no one');
+  // this device's own game: who else has it open, and when it last changed here
+  assert.deepEqual([rows[0].eds, rows[0].who, rows[0].updated], [1, [], null]);
+  const mine = savedGames([{ ...metas[0], upd: 1234 }], [], 6, { shared: [{ id: 'g1', round: 6, teams: ['A', 'B'], eds: 1, who: ['Edge on Windows'] }] })[0];
+  assert.deepEqual([mine.src, mine.eds, mine.who, mine.updated], ['device', 1, ['Edge on Windows'], 1234]);
+  assert.equal(savedGames([], [], 6, { shared: [{ id: 's', round: 6, teams: ['A', 'B'], eds: 0, updated: 99 }] })[0].updated, 99);
+  // another laptop uploaded this device's game since this one last had it open: the room's copy says so
+  const later = savedGames([{ ...metas[0], upd: 100, clean: false }], [], 6,
+    { shared: [{ id: 'g1', round: 6, teams: ['A', 'B'], eds: 0, updated: 200, clean: true, final: true, score: [40, 10], at: 20, of: 20, upId: 9 }] })[0];
+  assert.deepEqual([later.clean, later.final, later.score, later.at, later.updated], [true, true, [40, 10], 20, 200]);
+  // the room's copy older than this device's: this device's score stays
+  const older = savedGames([{ ...metas[0], upd: 300 }], [], 6, { shared: [{ id: 'g1', round: 6, teams: ['A', 'B'], eds: 0, updated: 200, score: [0, 0] }] })[0];
+  assert.deepEqual([older.score, older.updated], [[10, 0], 300]);
+  // a shared game whose upload is in, and not changed since: one line, as for this device's
+  const ups = [{ id: 7, round: 6, teams: ['C', 'D'], score: [70, 100], progress: { at: 20, of: 20 }, game: true }];
+  assert.deepEqual(savedGames([], ups, 6, { shared: [{ id: 'x', round: 6, teams: ['C', 'D'], upId: 7, clean: true }] }).map((r) => r.src), ['shared']);
+  assert.deepEqual(savedGames([], ups, 6, { shared: [{ id: 'x', round: 6, teams: ['C', 'D'], upId: 7, clean: false }] }).map((r) => r.src), ['shared', 'upload']);
+  // without the shared copy of it, the upload is listed
+  assert.deepEqual(savedGames(metas, games, 6, { shared: shared.slice(2) }).map((r) => r.src), ['device', 'shared', 'upload']);
+});
+
 test('roundMark: finished upload, partly played, or nothing', () => {
   const games = [{ id: 1, round: 1, teams: ['A', 'B'], score: [1, 0], game: true }, { id: 2, round: 2, teams: ['A', 'B'], score: [1, 0], progress: { at: 10, of: 20 }, game: true }];
   assert.equal(roundMark([], games, 1), 'done');
@@ -1134,10 +1168,10 @@ test('gameMetas lists this room newest-first, skipping mangled entries', () => {
   assert.equal(metas[0].a, 'Gamma');
 });
 
-test('staleGameKeys keeps the newest N games, both keys dropped', () => {
+test('staleGameKeys keeps the newest N games, all their keys dropped', () => {
   const metas = [3000, 2000, 1000].map((started, i) => ({ id: 'g' + i, ...META, started }));
   assert.deepEqual(staleGameKeys(metas, 'sec1', 2),
-    [metaKey('sec1', 'g2'), gameKey('sec1', 'g2')]);
+    [metaKey('sec1', 'g2'), gameKey('sec1', 'g2'), 'qbtdShare:sec1:g2']);
   assert.deepEqual(staleGameKeys(metas, 'sec1', 8), []);
 });
 

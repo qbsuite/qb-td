@@ -993,6 +993,8 @@ export function powersText(powers) {
 
 export function metaKey(secret, id) { return `qbtdMeta:${secret}:${id}`; }
 export function gameKey(secret, id) { return `qbtdGame:${secret}:${id}`; }
+// a shared game's row stamps as this device last matched the room (share.js seen)
+export function shareSeenKey(secret, id) { return `qbtdShare:${secret}:${id}`; }
 
 /** Parse + validate a stored game meta. Null on anything short of a
     complete record — callers treat that as "no such game". */
@@ -1100,20 +1102,46 @@ export function gameMetas(allKeys, get, secret) {
     MODAQ's saved state.
     metas: gameMetas (newest first). games: the room state's `games`
     ({id, round, teams, score, progress?, game}). uploads: false in a test.
-    Each row: {src: 'device'|'upload', id, teams: [a, b], score: [sa, sb] |
-    null, at, of, final, clean}, and a device row its `started`. */
-export function savedGames(metas, games, round, { uploads = true } = {}) {
-  const local = (metas || []).filter((m) => m.round === round).map((m) => ({
-    src: 'device', id: m.id, teams: [m.a, m.b], started: m.started,
-    score: Array.isArray(m.sc) && m.sc.length === 2 ? m.sc : null,
-    // how far it got: the furthest question reached, else the one it is on
-    at: Math.max(Number.isInteger(m.reached) ? m.reached : 0, Number.isInteger(m.at) ? m.at : 0) || null,
-    of: Number.isInteger(m.of) ? m.of : null,
-    final: m.fin === true, clean: m.clean === true, upId: m.upId || null,
-  }));
+    shared: the room's games kept in its live room by other devices
+    (read_main listShared: {id, round, teams, score, at, of, final, eds,
+    upId, started}); one this device has is its own row, and one continued
+    from the upload stands in for it.
+    Each row: {src: 'device'|'shared'|'upload', id, teams: [a, b], score:
+    [sa, sb] | null, at, of, final, clean}, a device row its `started`, a
+    device or shared row `eds` (how many other pages have it open now),
+    `who` (their devices' names) and `updated` (when it last changed: on
+    this device, its last mark or move; another's, when the room last
+    saved it). */
+export function savedGames(metas, games, round, { uploads = true, shared = [] } = {}) {
+  // one of this device's games as the room has it: who else has it open,
+  // and anything another laptop did since this one last had it open (a
+  // score, an upload) — the room's copy is the newer then
+  const live = new Map((shared || []).map((g) => [g.id, g]));
+  const local = (metas || []).filter((m) => m.round === round).map((m) => {
+    const sh = live.get(m.id) || {};
+    const mine = Number.isFinite(m.upd) ? m.upd : null;
+    const theirs = Number.isFinite(sh.updated) && (mine === null || sh.updated > mine);
+    return {
+      src: 'device', id: m.id, teams: [m.a, m.b], started: m.started,
+      updated: theirs ? sh.updated : mine,
+      eds: sh.eds || 0, who: sh.who || [],
+      score: (theirs || sh.eds) && sh.score ? sh.score : Array.isArray(m.sc) && m.sc.length === 2 ? m.sc : null,
+      // how far it got: the furthest question reached, else the one it is on
+      at: Math.max(Number.isInteger(m.reached) ? m.reached : 0, Number.isInteger(m.at) ? m.at : 0, Number.isInteger(sh.at) ? sh.at : 0) || null,
+      of: Number.isInteger(m.of) ? m.of : sh.of || null,
+      final: m.fin === true || sh.final === true,
+      clean: typeof sh.clean === 'boolean' ? sh.clean : m.clean === true, upId: sh.upId || m.upId || null,
+    };
+  });
+  const mine = new Set(local.map((r) => r.id));
+  const others = (shared || []).filter((g) => g.round === round && !mine.has(g.id))
+    .sort((x, y) => (y.started || 0) - (x.started || 0))
+    .map((g) => ({ src: 'shared', id: g.id, teams: g.teams, score: g.score || null, at: g.at || null, of: g.of || null,
+      final: g.final === true, clean: typeof g.clean === 'boolean' ? g.clean : null, eds: g.eds || 0, who: g.who || [],
+      updated: Number.isFinite(g.updated) ? g.updated : null, upId: g.upId || null }));
   const up = uploads ? (games || []).find((g) => g.round === round && g.game) : null;
-  const same = up && local.some((r) => r.upId === up.id && r.clean);
-  const rows = local.map(({ upId, ...r }) => r);
+  const same = up && (local.some((r) => r.upId === up.id && r.clean) || others.some((r) => r.upId === up.id && r.clean !== false));
+  const rows = [...local, ...others].map(({ upId, ...r }) => r);
   if (up && !same) {
     const p = up.progress || null;
     rows.push({ src: 'upload', id: up.id, teams: up.teams, score: Array.isArray(up.score) && up.score.length === 2 ? up.score : null,
@@ -1135,7 +1163,7 @@ export function roundMark(metas, games, round) {
     (parsed packets make game states big enough to care about mobile
     quota). Other rooms' games are never touched. */
 export function staleGameKeys(metas, secret, keep = 8) {
-  return metas.slice(keep).flatMap((m) => [metaKey(secret, m.id), gameKey(secret, m.id)]);
+  return metas.slice(keep).flatMap((m) => [metaKey(secret, m.id), gameKey(secret, m.id), shareSeenKey(secret, m.id)]);
 }
 
 /** One picker row per round, merging the reachable packets with this

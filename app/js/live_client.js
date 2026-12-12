@@ -96,12 +96,14 @@ function applyScore(scores, m) {
 /** Watch a tournament's live room. rt: the {token, g} the Worker handed
     out (public state, or the hub's detail). role: 'viewer' | 'td', only to
     keep the two apart in one browser. on(why, scores, msg): why is 'scores',
-    'pub', 'rev', 'live', 'down', 'fallback', 'back' or 'over'; scores is
-    the Map above; for 'pub' and 'rev', msg is the frame ('pub' may carry
-    at, the announced file's stamp). Returns stop(). */
+    'pub', 'rev', 'live', 'down', 'fallback', 'back', 'over' or (the TD's
+    hub) 'games'; scores is the Map above; for 'pub' and 'rev', msg is the
+    frame ('pub' may carry at, the announced file's stamp); for 'games', the
+    Map room -> games edited there now [{g, eds, who}]. Returns stop(). */
 export function watchLive({ slug, rt, role, on }) {
   if (!rt || !rt.token || typeof WebSocket === 'undefined') return () => {};
   const scores = new Map();
+  const games = new Map(); // the TD's hub: room -> the games edited there now (LiveRoom g.live)
   const name = `qbtd-live:${role}:${slug}`;
   const chan = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(name) : null;
   let leading = false, sock = null, stopped = false, wasDown = false;
@@ -109,6 +111,12 @@ export function watchLive({ slug, rt, role, on }) {
   const anyVisible = () => document.visibilityState === 'visible' || Date.now() - seen < VISIBLE_FOR_MS;
   const tell = (why, m) => { if (!stopped) on(why, scores, m); };
   const handle = (m) => {
+    if (m.t === 'hello' && m.live && typeof m.live === 'object') {
+      games.clear();
+      for (const [room, list] of Object.entries(m.live)) games.set(Number(room), list);
+      tell('games', games);
+    }
+    if (m.t === 'g.live') { games.set(m.room, m.games || []); tell('games', games); return; }
     if (applyScore(scores, m)) tell('scores');
     else if (m.t === 'pub' || m.t === 'rev') tell(m.t, m);
   };
@@ -116,9 +124,12 @@ export function watchLive({ slug, rt, role, on }) {
   if (chan) chan.onmessage = (e) => {
     const d = e.data || {};
     if (d.vis) { seen = Date.now(); if (sock) sock.wake(); return; }
-    if (leading) { if (d.sync) chan.postMessage({ snap: [...scores.values()] }); return; }
+    if (leading) { if (d.sync) chan.postMessage({ snap: [...scores.values()], games: [...games] }); return; }
     if (d.frame) handle(d.frame);
-    else if (d.snap) { scores.clear(); for (const s of d.snap) scores.set(s.room, s); tell('scores'); }
+    else if (d.snap) {
+      scores.clear(); for (const s of d.snap) scores.set(s.room, s); tell('scores');
+      if (d.games) { games.clear(); for (const [room, list] of d.games) games.set(room, list); tell('games', games); }
+    }
     else if (d.status) tell(d.status === 'live' && wasDown ? 'back' : d.status);
     if (d.status) wasDown = d.status !== 'live';
   };
@@ -160,20 +171,28 @@ export function watchLive({ slug, rt, role, on }) {
 }
 
 /** The reader's side: one game's score, sent at each new question and
-    again on rejoining. rt: the room state's {token, g}. Returns
-    { score(s), done(round), stop() }; every call is a no-op without rt. */
-export function scoreLive({ slug, rt }) {
-  if (!rt || !rt.token || typeof WebSocket === 'undefined') return { score() {}, done() {}, stop() {} };
+    again on rejoining, and the game shared with the room's other reader
+    pages (share.js), on the same socket. rt: the room state's {token, g}.
+    on(msg): each frame from the room. live(): the socket (re)opened; the
+    page sends its score again from it (the room only keeps a score while
+    its page is connected), else the last score sent goes again. down():
+    the socket dropped.
+    Returns { score(s), done(round), send(obj), stop() }; every call is a
+    no-op without rt. */
+export function scoreLive({ slug, rt, on = () => {}, live = null, down = () => {} }) {
+  if (!rt || !rt.token || typeof WebSocket === 'undefined') return { score() {}, done() {}, send() { return false; }, stop() {} };
   let last = null;
   const sock = socket({
-    slug, token: rt.token,
-    on: () => {},
-    // a rejoin sends the score again: the room only keeps it while connected
-    status: (s) => { if (s === 'live' && last) sock.send(last); },
+    slug, token: rt.token, on,
+    status: (s) => {
+      if (s !== 'live') { down(); return; }
+      if (live) live(); else if (last) sock.send(last);
+    },
   });
   return {
     score(s) { last = { t: 'score', ...s }; sock.send(last); },
     done(round) { last = null; sock.send({ t: 'done', round }); },
+    send: (obj) => sock.send(obj),
     stop() { sock.close(); },
   };
 }

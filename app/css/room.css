@@ -13,6 +13,26 @@
 .rbar .spacer { flex: 1; }
 .rbar a { font-size: 14px; }
 body:not(.reading) #game, body:not(.reading) #newgame { display: none; }
+/* the game's other pages (read_main renderPeers): a dot in each one's
+   colour and the question it is on; ringed when it is on this one */
+.peers { display: inline-flex; gap: 6px; align-items: center; }
+.peers[hidden] { display: none; }
+:root { --peer0: #2563eb; --peer1: #c2410c; --peer2: #15803d; --peer3: #9333ea; --peer4: #be185d; --peer5: #0e7490; }
+@media (prefers-color-scheme: dark) {
+  :root { --peer0: #60a5fa; --peer1: #fb923c; --peer2: #4ade80; --peer3: #c084fc; --peer4: #f472b6; --peer5: #22d3ee; }
+}
+.peer { --pc: var(--peer0); display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--pc); padding: 2px 9px 2px 3px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--pc) 12%, transparent); cursor: pointer; }
+.peer:hover { background: color-mix(in srgb, var(--pc) 20%, transparent); }
+.peer .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--pc); flex: none; }
+.peer.here { box-shadow: 0 0 0 1.5px var(--pc) inset; }
+/* going to another page's question (read_main $('peers').onclick): the dot
+   that flies there and the rings at the spot it lands on */
+.jumpdot { position: fixed; width: 14px; height: 14px; border-radius: 50%; z-index: 2000001; pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+.jumpring { position: fixed; z-index: 2000001; pointer-events: none; border: 2px solid; border-radius: 6px; box-sizing: border-box; }
+.peer.c1 { --pc: var(--peer1); } .peer.c2 { --pc: var(--peer2); }
+.peer.c3 { --pc: var(--peer3); } .peer.c4 { --pc: var(--peer4); } .peer.c5 { --pc: var(--peer5); }
 .rmsg { padding: 0 24px; }
 .rmsg #msg:empty { display: none; }
 .rmsg #notfound { padding: 12px 0; }
@@ -31,6 +51,22 @@ body:not(.reading) #game, body:not(.reading) #newgame { display: none; }
    pinned like the one above, and a ring on MODAQ's Export… button */
 .endstrip { position: sticky; top: 0; z-index: 999; background: var(--act); color: var(--act-fg); padding: 10px 24px; font-size: 15px; text-align: center; }
 .endstrip[hidden] { display: none; }
+/* the TD watching a game from the Live Hub (read_main startWatching) */
+.watchbar { position: sticky; top: 0; z-index: 1001; display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: var(--fg); color: var(--bg); padding: 8px 24px; font-size: 15px; }
+.watchbar[hidden] { display: none; }
+.watchbar .stripbtn { color: var(--fg); }
+.watchbar .stripbtn[aria-pressed="false"] { background: transparent; color: var(--bg); box-shadow: inset 0 0 0 1px var(--bg); }
+.watchbar .stripbtn[hidden] { display: none; }
+/* Read-only | Editing: the mode on, filled */
+.modeseg { display: inline-flex; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--bg); overflow: hidden; }
+.modeseg button { font: inherit; font-weight: 600; border: 0; margin: 0; padding: 3px 12px; cursor: pointer; background: transparent; color: var(--bg); }
+.modeseg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); }
+.modeseg button:focus-visible { outline: 2px solid var(--bg); outline-offset: -3px; }
+/* editing a game being played: the bar in the warning colour */
+.watchbar.editing { background: var(--warn); }
+.watchbar.editing .modeseg button[aria-pressed="true"] { color: var(--warn); }
+body.watching #modaq .ms-CommandBar { opacity: .45; }
 body.qbtd-exportnow #modaq button[aria-describedby="Export"] { box-shadow: 0 0 0 4px color-mix(in srgb, var(--act) 35%, transparent); animation: qbtdring 1.6s ease-in-out infinite; }
 @keyframes qbtdring {
   0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--act) 45%, transparent); }
@@ -88,6 +124,16 @@ a.rnd:hover { text-decoration: none; background: var(--hover-bg); }
 .saved .sc { font-size: 17px; font-variant-numeric: tabular-nums; }
 .saved .go button { min-width: 104px; }
 .saved .notout { color: var(--warn); }
+/* beside Continue, under whether it is exported: who has the game open now
+   (a dot), else when it last changed */
+.saved .srow > .state { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; }
+.saved .state .who { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.saved .state .person { display: inline-flex; align-items: center; gap: 5px; }
+.saved .state > span + .who { font-size: 12px; }
+.saved .livedot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #16a34a); flex: none; }
+.saved .livedot.c0 { background: var(--peer0); } .saved .livedot.c1 { background: var(--peer1); } .saved .livedot.c2 { background: var(--peer2); }
+.saved .livedot.c3 { background: var(--peer3); } .saved .livedot.c4 { background: var(--peer4); } .saved .livedot.c5 { background: var(--peer5); }
+.peer .pname { font-weight: 500; }
 #packetname { display: block; font-size: 13px; margin-top: 10px; }
 
 /* the matchup, and the links that unlock or restore it */
@@ -186,6 +232,7 @@ a.rnd:hover { text-decoration: none; background: var(--hover-bg); }
   .saved { grid-template-columns: minmax(0, 1fr); }
   .saved .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .saved .srow > span { padding: 0; border: 0; white-space: normal; }
+  .saved .srow > .state { flex-direction: row; align-items: center; gap: 4px 14px; }
   .saved .go { margin-left: auto; }
   .rbar { padding: 8px 16px; }
   .rmsg { padding: 0 16px; }
@@ -201,3 +248,16 @@ body.reading .rmsg #msg { display: none; }
 }
 .roundwarn[hidden] { display: none; }
 .roundwarn span { font-weight: 600; }
+
+/* moderators' first look at shared games (read_main shareIntro) */
+.shareintro .modal { max-width: 680px; width: calc(100% - 32px); max-height: calc(100% - 32px); overflow: auto; box-sizing: border-box; }
+.shareintro h2 { margin: 0 0 14px; font-size: 18px; text-transform: none; letter-spacing: normal; color: var(--fg); }
+.shareintro figure { margin: 0 0 16px; }
+.shareintro video { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--line); }
+.shareintro figcaption { margin-top: 8px; font-size: 14px; }
+.shareintro figure[hidden] { display: none; }
+.introfoot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.introfoot button[hidden] { display: none; }
+.introdots { display: inline-flex; gap: 6px; margin-right: auto; }
+.introdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.introdots i.on { background: var(--muted); }

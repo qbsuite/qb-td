@@ -16,4 +16,5 @@ export const tbBridge = {
   noteReached: null, // (n) => the moderator is on question n: keep the furthest in the game meta
   savePrefs: null, // (text) => keep the moderator's View and Font choices (read_core readerPrefs)
   onScore: null,     // ({n, of, score, names}) => question n is read or marked: the live score (live_client scoreLive)
+  remote: false,     // true while another page's change to a shared game goes in (read_main startShare)
 };

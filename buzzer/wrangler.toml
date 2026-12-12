@@ -3,7 +3,8 @@
 #   cd buzzer && npx wrangler dev --local --port 8789 --ip 0.0.0.0
 # One Durable Object per tournament room: no storage, one alarm (the
 # tournament's close). Also each tournament's live room (LiveRoom: the
-# public page and Live Hub's updates and live scores, README "Live pages").
+# public page and Live Hub's updates and live scores, and shared games,
+# whose encrypted rows are its only storage; README "Live pages").
 name = "qb-td-buzzer"
 main = "worker.js"
 compatibility_date = "2026-07-01"

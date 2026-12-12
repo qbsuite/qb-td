@@ -1,3 +1,22 @@
+Release Notes for 12/12/2026
+
+[ READER ]
+- Real-time collaboration: several laptops can edit one game at once. Marks, bonuses, subs and added questions show up on all of them.
+- Who else is on the game shows at the top, each with a made-up name, a colour and the question they're on.
+- Pressing someone's name goes to their question. Their selected word is underlined in their colour.
+- A game link opened on a laptop that doesn't have the game loads it from the room.
+- A short first look shows moderators how it works.
+
+[ ROOM PAGE ]
+- Games on other laptops are listed under "Another laptop", with who has each open and Continue.
+- Each saved game shows whether it was exported, alike on every laptop, and when it last changed.
+- The list updates by itself as people join, leave, mark and upload.
+
+[ LIVE HUB ]
+- Pressing a room's live game opens its scoresheet by player and who is in the game.
+- Follow in MODAQ opens the game read-only, following a moderator. Switch to Editing to fix a mark live.
+- A room with nothing scheduled shows its live score.
+
 Release Notes for 12/11/2026
 
 [ PUBLIC PAGE ]

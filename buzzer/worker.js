@@ -490,16 +490,48 @@ export class BuzzRoom {
 //                    {t:'pub', at?}   a qb-td-live deploy carrying this tournament went out
 //                                (at: its file's stamp, the file's own `at`)
 //   room -> t      : {t:'rev', room?, round?}   something the hub shows moved
+//                    its hello and scores also carry the game (g), and the hello `live`: {room: games}
+//                    {t:'g.live', room, games: [{g, eds, who: [{d, v}]}]}   the games edited in a room now
+//                                (pages came or went), so the TD can look in on one
 //   room -> all    : {t:'over'}   the tournament's links closed
 //   qb-td Worker -> room (its LIVEROOM binding, never the public URL):
 //                    POST {k:'pub', at?} | {k:'rev', room?, round?}
+//
+// Shared games: a scorer's socket also carries the game it is editing, so
+// two or more reader pages (a reader and a scorekeeper, a laptop taking
+// over from another, the TD) edit one game at once. A game is a set of
+// rows (m: who plays and how it stands, pk: the packet, gm: players and
+// format, c0, c1, ...: one per question), each encrypted by the pages with
+// a key from the room link (app/js/share.js), so the room only ever holds
+// ciphertext. The room stamps each row with a rising number s and passes
+// it on; the latest s wins.
+//   scorer -> room : {t:'g.join', g, p, d, v, since, q, w}   edit game g as page p on device d (its name, sealed
+//                                like a row: "Anonymous Axolotl"); v: a hash of its browser and the game, the
+//                                same in each of its tabs; rows newer than since come back
+//                    {t:'g.put', n, rows: [{k, v}], keep?}   rows changed here (keep: written at once,
+//                                a page alone on its game sending them with its keep)
+//                    {t:'g.keep', rows: [{k, s, v}]}   save the game (rows this page put since the last save)
+//                    {t:'g.here', q, w}   the question this page is on, and its word
+//                    {t:'g.list'}   the room's saved games
+//   room -> scorer : {t:'g.doc', g, rows: [{k, s, v}], peers: [{id, q, w, d, v}]}
+//                    {t:'g.ok', n, rows: [{k, s}]}   {t:'g.rows', rows}   another page's rows
+//                    {t:'g.peer', id, q, w, d, v}   {t:'g.gone', id}
+//                    {t:'g.games', games: [{g, s, v, at, up, eds, who?, sc?}]}   (v: the m row; up: last saved;
+//                                who: [{d, v}] the devices on it now, a browser once; sc: its live score, else as last saved);
+//                                sent again to a page that asked, whenever it changes
+//                    {t:'g.no', g}   g is another room's game
+// A put lives in memory; a keep writes the game's row (and its packet's,
+// when that changed), so a page saves when it moves on to another
+// question, when it is hidden, and at most every 60 s. Rows written are
+// what shared games cost on the Free plan.
 //
 // Scores are only ever teams, players and points: no question text or
 // categories, ever. The latest score of each room lives on its scorer's
 // socket attachment (free, and kept through hibernation); a long game's
 // sheet that won't fit the attachment's 2 KB is kept in memory instead,
 // and comes back with the next question if the room slept. A scorer whose
-// connection drops sends it all again on rejoining. The room writes no rows and, like the
+// connection drops sends it all again on rejoining. Scores write no rows
+// (shared games, below, are the room's only writes), and the room, like the
 // buzzer rooms, never hangs up on a socket itself: closing on a dead peer
 // is what kept buzzer rooms awake (billed) for minutes (11/16).
 //
@@ -571,25 +603,65 @@ export class LiveRoom {
     this.closes = undefined;
     this.day = null;      // UTC day the join count is for
     this.joins = null;    // viewer joins that day
+    this.docs = new Map();  // shared game id -> {room, rows: {k: {s, v}}, pk, at, sc, saved: {k: s}}
+    this.saves = new Map(); // game id -> {at, sc}: when it was last saved, and its score then
+    this.index = new Map(); // room -> {g: {s, v, at}}: its saved games' m rows
+    this.last = 0;          // the latest row stamp
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('hb', 'hb'));
   }
 
   att(ws) { try { return ws.deserializeAttachment() || {}; } catch (e) { return {}; } }
+  // local measuring only (wrangler dev --var METER:1): what a frame or a
+  // save costs, as lines in the dev log (qbtd-soak share sim)
+  meter(kind, n = 1) { if (this.env.METER === '1') console.log(`meter ${kind} ${n}`); }
   open(tag) { return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === 1); }
   send(ws, obj) { try { ws.send(JSON.stringify(obj)); } catch (e) { /* closing */ } }
   fan(obj, tags = ['v', 't']) {
     const msg = JSON.stringify(obj);
     for (const tag of tags) for (const ws of this.open(tag)) { try { ws.send(msg); } catch (e) { /* closing */ } }
   }
-  scores() {
-    const out = [];
+  // each room's latest score (two pages editing one game both send it);
+  // for the TD's hub, with the game it is (g), so the hub can open it
+  scores(withGame = false) {
+    const best = new Map();
     for (const ws of this.open('s')) {
       const a = this.att(ws);
       if (!a.score) continue;
-      const held = a.score.sh ? null : (this.sheets.get(a.room) || {})[a.score.round];
-      out.push({ room: a.room, ...a.score, ...(held || {}) });
+      const was = best.get(a.room);
+      if (!was || (a.sat || 0) > (was.sat || 0)) best.set(a.room, a);
     }
-    return out;
+    return [...best.values()].map((a) => {
+      const held = a.score.sh ? null : (this.sheets.get(a.room) || {})[a.score.round];
+      return { room: a.room, ...a.score, ...(held || {}), ...(withGame && a.g ? { g: a.g } : {}) };
+    });
+  }
+  // the games being edited in a room now, for the TD's hub: who is on each
+  // (a browser once, its name sealed; the hub has the room's key)
+  liveGames(room) {
+    const games = new Map();
+    const now = Date.now();
+    for (const x of this.open('s')) {
+      const b = this.att(x);
+      if (!b.g || b.room !== room) continue;
+      const hb = this.ctx.getWebSocketAutoResponseTimestamp(x);
+      if (hb && now - hb.getTime() >= EDITOR_QUIET_MS) continue;
+      const e = games.get(b.g) || { g: b.g, eds: 0, who: [] };
+      e.eds++;
+      if ((b.d || b.v) && !e.who.some((y) => (b.v ? y.v === b.v : y.d === b.d))) e.who.push(this.whoOf(b));
+      games.set(b.g, e);
+    }
+    return [...games.values()];
+  }
+  allLive() {
+    const rooms = new Set(this.open('s').map((x) => this.att(x)).filter((b) => b.g).map((b) => b.room));
+    return Object.fromEntries([...rooms].map((r) => [r, this.liveGames(r)]));
+  }
+  // a page came to or left a game: the TD's hub hears who is on the room's games now
+  tdLive(room) {
+    const ts = this.open('t');
+    if (!ts.length) return;
+    const msg = JSON.stringify({ t: 'g.live', room, games: this.liveGames(room) });
+    for (const x of ts) { try { x.send(msg); } catch (e) { /* closing */ } }
   }
 
   // the day's viewer joins, read back once after a sleep
@@ -615,10 +687,14 @@ export class LiveRoom {
     await this.ctx.storage.setAlarm(closes);
   }
 
-  alarm() {
+  async alarm() {
     this.closes = null;
     this.fan({ t: 'over' }, ['v', 't', 's']);
     for (const ws of this.ctx.getWebSockets()) { try { ws.close(4001, 'tournament closed'); } catch (e) { /* gone */ } }
+    // the shared games go with the tournament
+    this.docs.clear();
+    this.index.clear();
+    await this.ctx.storage.deleteAll();
   }
 
   async fetch(request) {
@@ -644,7 +720,8 @@ export class LiveRoom {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [tag]);
     server.serializeAttachment({ role: tag, room, at: Date.now() });
-    if (tag !== 's') this.send(server, { t: 'hello', scores: this.scores() });
+    if (tag === 'v') this.send(server, { t: 'hello', scores: this.scores() });
+    if (tag === 't') this.send(server, { t: 'hello', scores: this.scores(true), live: this.allLive() });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -659,7 +736,10 @@ export class LiveRoom {
 
   webSocketMessage(ws, raw) {
     const a = this.att(ws);
-    if (a.role !== 's' || typeof raw !== 'string' || raw.length > 8000) return;
+    if (a.role !== 's' || typeof raw !== 'string') return;
+    if (this.env.METER === '1') this.meter('in:' + ((/^\{"t":"([\w.]+)"/.exec(raw) || [])[1] || '?'), raw.length);
+    if (raw.startsWith('{"t":"g.')) return raw.length <= GAME_MSG_MAX ? this.gameMessage(ws, a, raw) : undefined;
+    if (raw.length > 8000) return;
     let m;
     try { m = JSON.parse(raw); } catch (e) { return; }
     if (m.t === 'done') { this.endScore(a.room, int(m.round, 1, 999)); return; }
@@ -670,6 +750,7 @@ export class LiveRoom {
     const pl = livePlayersOf(m.pl, sh);
     const sheet = sh ? { sh, ...(pl ? { pl } : {}) } : {};
     a.score = { ...score, ...sheet };
+    a.sat = Date.now();
     this.sheets.delete(a.room);
     try { ws.serializeAttachment(a); } catch (e) {
       // too big with the sheet: the sheet waits in memory
@@ -677,12 +758,267 @@ export class LiveRoom {
       try { ws.serializeAttachment(a); } catch (e2) { return; }
       if (sh) this.sheets.set(a.room, { [score.round]: sheet });
     }
-    this.fan({ t: 'score', room: a.room, ...score, ...sheet });
+    this.fan({ t: 'score', room: a.room, ...score, ...sheet }, ['v']);
+    this.fan({ t: 'score', room: a.room, ...score, ...sheet, ...(a.g ? { g: a.g } : {}) }, ['t']);
+    if (a.g && this.watchers(a.room).length) return this.pushList(a.room);
   }
 
   webSocketClose(ws, code, reason) {
     // finish the close handshake (see BuzzRoom.webSocketClose)
     if (code !== undefined) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code, reason || ''); } catch (e) { /* closed */ } }
+    const a = this.att(ws);
+    if (a.g && !a.gone) {
+      a.gone = true; // an error and a close both come here
+      try { ws.serializeAttachment(a); } catch (e) { /* closed */ }
+      // (a page that rejoined on a new socket is still there)
+      if (!this.editors(a.g, ws).some((x) => this.att(x).id === a.id)) this.toGame(a.g, { t: 'g.gone', id: a.id }, ws);
+      this.tdLive(a.room);
+      return this.pushList(a.room);
+    }
   }
   webSocketError(ws) { this.webSocketClose(ws); }
+
+  // ---------- shared games (see the header above)
+
+  stamp() { this.last = Math.max(Date.now() * 100, this.last + 1); return this.last; }
+  // the attachment, kept: a long sheet moves to memory when it won't fit
+  keepAtt(ws, a) {
+    try { ws.serializeAttachment(a); return; } catch (e) { /* too big */ }
+    if (a.score && a.score.sh) {
+      this.sheets.set(a.room, { [a.score.round]: { sh: a.score.sh, ...(a.score.pl ? { pl: a.score.pl } : {}) } });
+      const { sh, pl, ...rest } = a.score;
+      a.score = rest;
+    }
+    try { ws.serializeAttachment(a); } catch (e) { /* closing */ }
+  }
+  // a page's device as the others see it: its sealed name, and its browser's hash for the game
+  whoOf(a) { return { ...(a.d ? { d: a.d } : {}), ...(a.v ? { v: a.v } : {}) }; }
+  // the pages editing game g, but `except`; one whose heartbeat stopped
+  // (a laptop asleep, a page frozen) is gone, though its socket isn't yet
+  editors(g, except) {
+    const now = Date.now();
+    return this.open('s').filter((ws) => {
+      if (ws === except || this.att(ws).g !== g) return false;
+      const hb = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+      return !hb || now - hb.getTime() < EDITOR_QUIET_MS;
+    });
+  }
+  toGame(g, obj, except) {
+    const msg = JSON.stringify(obj);
+    for (const ws of this.editors(g, except)) { try { ws.send(msg); } catch (e) { /* closing */ } }
+  }
+  peers(g, except) {
+    const me = except ? this.att(except).id : null;
+    const out = new Map();
+    for (const ws of this.editors(g, except)) { const a = this.att(ws); if (a.id !== me) out.set(a.id, { id: a.id, q: a.q || 0, w: a.w ?? -1, ...this.whoOf(a) }); }
+    return [...out.values()];
+  }
+  // game g as saved (or as this room has it in memory); null when there is none
+  async doc(g) {
+    if (this.docs.has(g)) return this.docs.get(g);
+    const got = await this.ctx.storage.get(['g:' + g, 'p:' + g]);
+    this.meter('read', 2);
+    const d = got.get('g:' + g);
+    if (!d) return null;
+    const pk = got.get('p:' + g) || null;
+    const doc = { room: d.room, rows: d.rows || {}, pk, at: d.at || 0, sc: d.sc || null, saved: { ...Object.fromEntries(Object.entries(d.rows || {}).map(([k, r]) => [k, r.s])), ...(pk ? { pk: pk.s } : {}) } };
+    this.docs.set(g, doc);
+    return doc;
+  }
+  rowsOf(doc) {
+    return [...(doc.pk ? [{ k: 'pk', ...doc.pk }] : []), ...Object.entries(doc.rows).map(([k, r]) => ({ k, ...r }))];
+  }
+  setRow(doc, k, r) { if (k === 'pk') doc.pk = r; else doc.rows[k] = r; }
+  getRow(doc, k) { return k === 'pk' ? doc.pk : doc.rows[k]; }
+  docSize(doc) { let n = 0; for (const r of Object.values(doc.rows)) n += r.v.length; return n; }
+  async roomIndex(room) {
+    if (!this.index.has(room)) { this.index.set(room, (await this.ctx.storage.get('r:' + room)) || {}); this.meter('read', 1); }
+    return this.index.get(room);
+  }
+
+  async gameMessage(ws, a, raw) {
+    let m;
+    try { m = JSON.parse(raw); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'g.list') return this.gameList(ws, a);
+    if (m.t === 'g.join') return this.gameJoin(ws, a, m);
+    if (!a.g) return;
+    if (m.t === 'g.here') {
+      a.q = int(m.q, 0, 999) || 0; a.w = int(m.w, -1, 99999) ?? -1;
+      this.keepAtt(ws, a);
+      this.toGame(a.g, { t: 'g.peer', id: a.id, q: a.q, w: a.w, ...this.whoOf(a) }, ws);
+      return;
+    }
+    if (m.t === 'g.put') return this.gamePut(ws, a, m);
+    if (m.t === 'g.keep') return this.gameKeep(ws, a, m);
+  }
+
+  async gameJoin(ws, a, m) {
+    const g = typeof m.g === 'string' && GAME_ID.test(m.g) ? m.g : null;
+    if (!g) return;
+    const doc = await this.doc(g);
+    if (doc && doc.room !== a.room) { this.send(ws, { t: 'g.no', g }); return; }
+    if (a.g && a.g !== g) this.toGame(a.g, { t: 'g.gone', id: a.id }, ws);
+    // the page's own id, the same on each socket it opens
+    a.id = typeof m.p === 'string' && /^[a-z0-9]{6,16}$/.test(m.p) ? m.p : a.id || crypto.randomUUID().slice(0, 8);
+    a.g = g; a.q = int(m.q, 0, 999) || 0; a.w = int(m.w, -1, 99999) ?? -1;
+    // the page's device as the pages name it, sealed with the game's key
+    if (typeof m.d === 'string' && m.d.length <= DEVICE_MAX) a.d = m.d;
+    // and its browser for this game (a hash, the same in each of its tabs)
+    if (typeof m.v === 'string' && /^[\w-]{8,32}$/.test(m.v)) a.v = m.v;
+    delete a.gone;
+    this.keepAtt(ws, a);
+    const since = Number(m.since) || 0;
+    this.send(ws, { t: 'g.doc', g, rows: doc ? this.rowsOf(doc).filter((r) => r.s > since) : [], peers: this.peers(g, ws) });
+    this.toGame(g, { t: 'g.peer', id: a.id, q: a.q, w: a.w, ...this.whoOf(a) }, ws);
+    this.tdLive(a.room);
+    await this.pushList(a.room);
+  }
+
+  // a row as a page sent it, or null
+  rowOf(r, keep) {
+    if (!r || typeof r.k !== 'string' || !GAME_KEY.test(r.k) || typeof r.v !== 'string') return null;
+    if (r.v.length > (r.k === 'pk' ? PACKET_ROW_MAX : GAME_ROW_MAX)) return null;
+    if (keep && !(Number.isSafeInteger(r.s) && r.s > 0 && r.s <= this.last)) return null;
+    return keep ? { k: r.k, s: r.s, v: r.v } : { k: r.k, v: r.v };
+  }
+
+  async gamePut(ws, a, m) {
+    if (!Array.isArray(m.rows) || m.rows.length > 1000) return;
+    let doc = await this.doc(a.g);
+    if (doc && doc.room !== a.room) return;
+    if (!doc) { doc = { room: a.room, rows: {}, pk: null, saved: {} }; this.docs.set(a.g, doc); }
+    const rows = [];
+    for (const raw of m.rows) {
+      const r = this.rowOf(raw, false);
+      if (!r) continue;
+      const row = { s: this.stamp(), v: r.v };
+      this.setRow(doc, r.k, row);
+      rows.push({ k: r.k, ...row });
+    }
+    if (this.docSize(doc) > GAME_DOC_MAX) { this.send(ws, { t: 'g.full' }); return; }
+    this.send(ws, { t: 'g.ok', n: m.n, rows: rows.map(({ k, s }) => ({ k, s })) });
+    if (rows.length) this.toGame(a.g, { t: 'g.rows', rows }, ws);
+    if (m.keep === true) await this.save(a.g, doc);
+  }
+
+  // Save the game: the page's rows go in where the room has nothing newer
+  // (a room that slept since lost what it held in memory), and the game's
+  // row is written, with its packet's when that changed.
+  async gameKeep(ws, a, m) {
+    if (!Array.isArray(m.rows) || m.rows.length > 1000) return;
+    let doc = await this.doc(a.g);
+    if (doc && doc.room !== a.room) return;
+    if (!doc) { doc = { room: a.room, rows: {}, pk: null, saved: {} }; this.docs.set(a.g, doc); }
+    const back = [];
+    for (const raw of m.rows) {
+      const r = this.rowOf(raw, true);
+      if (!r) continue;
+      const had = this.getRow(doc, r.k);
+      if (had && had.s >= r.s) continue;
+      this.setRow(doc, r.k, { s: r.s, v: r.v });
+      back.push(r);
+    }
+    if (this.docSize(doc) > GAME_DOC_MAX) return;
+    if (back.length) this.toGame(a.g, { t: 'g.rows', rows: back }, ws);
+    await this.save(a.g, doc);
+  }
+
+  // the game's row written (and its packet's, and the room's list) where they changed since
+  async save(g, doc) {
+    const puts = {};
+    const changed = (k) => { const r = this.getRow(doc, k); return r && doc.saved[k] !== r.s; };
+    // its score as it is saved (public, as the live score is), for the room page
+    doc.sc = this.liveScore(g) || doc.sc || null;
+    if (Object.keys(doc.rows).some(changed)) puts['g:' + g] = { room: doc.room, rows: doc.rows, at: Date.now(), ...(doc.sc ? { sc: doc.sc } : {}) };
+    if (changed('pk')) puts['p:' + g] = doc.pk;
+    if (changed('m')) {
+      const idx = await this.roomIndex(doc.room);
+      idx[g] = { s: doc.rows.m.s, v: doc.rows.m.v, at: Date.now() };
+      const ids = Object.keys(idx);
+      if (ids.length > ROOM_GAMES_MAX) {
+        ids.sort((x, y) => idx[x].at - idx[y].at);
+        for (const id of ids.slice(0, ids.length - ROOM_GAMES_MAX)) delete idx[id];
+      }
+      puts['r:' + doc.room] = idx;
+    }
+    if (!Object.keys(puts).length) return;
+    this.meter('write', Object.keys(puts).length);
+    for (const [k, v] of Object.entries(puts)) this.meter('bytes:' + k[0], JSON.stringify(v).length);
+    await this.ctx.storage.put(puts);
+    if (puts['g:' + g]) { doc.at = puts['g:' + g].at; this.saves.set(g, { at: doc.at, sc: doc.sc }); }
+    for (const k of ['pk', ...Object.keys(doc.rows)]) { const r = this.getRow(doc, k); if (r) doc.saved[k] = r.s; }
+    await this.pushList(doc.room);
+  }
+
+  // game g's latest live score, from the pages on it
+  liveScore(g) {
+    let best = null, at = -1;
+    for (const x of this.open('s')) {
+      const b = this.att(x);
+      if (b.g !== g || !b.score || (b.sat || 0) <= at) continue;
+      at = b.sat || 0;
+      best = { round: b.score.round, a: b.score.a, b: b.score.b, sa: b.score.sa, sb: b.score.sb, tu: b.score.tu, of: b.score.of };
+    }
+    return best;
+  }
+
+  // the room pages of a room (sockets that asked for its list and edit no game)
+  watchers(room) { return this.open('s').filter((x) => { const b = this.att(x); return b.lists && !b.g && b.room === room; }); }
+  // a room page's list changed (a page came or went, a game was saved, a
+  // score moved): sent again to the room pages open now
+  async pushList(room) {
+    const ws = this.watchers(room);
+    if (!ws.length) return;
+    const msg = JSON.stringify({ t: 'g.games', games: await this.listFor(room) });
+    for (const x of ws) { try { x.send(msg); } catch (e) { /* closing */ } }
+  }
+
+  // the room's saved games, with how many pages edit each now, on what
+  // devices, its score (live, else as last saved), and when it was last
+  // saved (read from the games' rows, one each, the first time)
+  async gameList(ws, a) {
+    a.lists = true;
+    this.keepAtt(ws, a);
+    this.send(ws, { t: 'g.games', games: await this.listFor(a.room) });
+  }
+  async listFor(room) {
+    const idx = await this.roomIndex(room);
+    const want = Object.keys(idx).filter((g) => !this.saves.has(g)).map((g) => 'g:' + g);
+    for (let i = 0; i < want.length; i += 128) {
+      const got = await this.ctx.storage.get(want.slice(i, i + 128));
+      this.meter('read', Math.min(128, want.length - i));
+      for (const k of want.slice(i, i + 128)) { const d = got.get(k); this.saves.set(k.slice(2), { at: (d && d.at) || 0, sc: (d && d.sc) || null }); }
+    }
+    const live = new Map();
+    const now = Date.now();
+    for (const x of this.open('s')) {
+      const b = this.att(x);
+      if (!b.g || b.room !== room) continue;
+      const hb = this.ctx.getWebSocketAutoResponseTimestamp(x);
+      if (hb && now - hb.getTime() >= EDITOR_QUIET_MS) continue;
+      const l = live.get(b.g) || { eds: 0, sc: null, sat: 0, who: [] };
+      l.eds++;
+      // one entry a browser: its tabs are one person
+      if ((b.d || b.v) && !l.who.some((x) => (b.v ? x.v === b.v : x.d === b.d))) l.who.push(this.whoOf(b));
+      if (b.score && (b.sat || 0) > l.sat) { l.sat = b.sat; l.sc = { round: b.score.round, a: b.score.a, b: b.score.b, sa: b.score.sa, sb: b.score.sb, tu: b.score.tu, of: b.score.of }; }
+      live.set(b.g, l);
+    }
+    return Object.entries(idx).map(([g, r]) => {
+      const l = live.get(g);
+      const sv = this.saves.get(g) || {};
+      const sc = (l && l.sc) || sv.sc || null;
+      return { g, s: r.s, v: r.v, at: r.at, up: sv.at || r.at, eds: l ? l.eds : 0, ...(l && l.who.length ? { who: l.who } : {}), ...(sc ? { sc } : {}) };
+    });
+  }
 }
+
+const GAME_ID = /^[a-z0-9]{4,24}$/;
+const GAME_KEY = /^(m|pk|gm|c\d{1,3})$/;
+const GAME_MSG_MAX = 1200000;     // a frame: the packet's row, with room to spare
+const PACKET_ROW_MAX = 1100000;
+const GAME_ROW_MAX = 64 * 1024;   // any other row
+const GAME_DOC_MAX = 512 * 1024;  // all of a game's rows but the packet's
+const ROOM_GAMES_MAX = 100;
+const EDITOR_QUIET_MS = 20000;    // pages send a heartbeat every 5 s
+const DEVICE_MAX = 200;           // a sealed device name

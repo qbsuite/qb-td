@@ -1030,3 +1030,32 @@ table.chlist tr.r-new td:first-child { box-shadow: inset 3px 0 #d9534f; }
 @media (max-width: 640px) { .chlists { grid-template-columns: minmax(0, 1fr); } }
 .chvers { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; margin: 4px 0 8px; }
 .chvers button.on { border-color: var(--fg); font-weight: 600; }
+
+/* looking in on a room's game (hubpeek.js): a live room's line opens it */
+.lrow.peekable, .brow.peekable { cursor: pointer; }
+.lrow.peekable .lplay::after, .brow.peekable .lplay::after { content: ' \203A'; color: var(--muted); }
+.lrow.peeking, .brow.peeking { background: var(--sel); }
+.peekpanel { padding: 12px 14px 14px; margin: 0 0 8px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; overflow-x: auto; }
+.peekfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+.peekwho { display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 13px; }
+.peekwho .person { display: inline-flex; align-items: center; gap: 5px; }
+.peekfoot .primary { margin-left: auto; }
+.peekmodal .modal { width: max-content; max-width: calc(100% - 32px); max-height: calc(100% - 48px); overflow: auto; box-sizing: border-box; }
+.peekhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.peekhead h2 { margin: 0; font-size: 17px; text-transform: none; letter-spacing: normal; color: var(--fg); }
+.peekhead .linkbtn { font-size: 22px; line-height: 1; padding: 2px 6px; }
+/* the sheet as the public page's live popup draws it (pub.css .livesheet) */
+.peekpanel .sx, .peekmodal .sx { width: auto; font-size: 14px; }
+.peekpanel table.sx th, .peekmodal table.sx th { font-size: 12px; padding: 0 4px 4px; }
+.peekpanel .sx th.tn, .peekmodal .sx th.tn { font-size: 14px; max-width: none; white-space: normal; overflow: visible; text-align: center; padding: 0 4px 6px; }
+.peekpanel .sx td, .peekmodal .sx td { height: 26px; padding: 2px 8px; }
+.peekpanel .sx .pl, .peekmodal .sx .pl { width: auto; min-width: 3ch; }
+.peekpanel .sx td.bon, .peekpanel .sx th.bon, .peekmodal .sx td.bon, .peekmodal .sx th.bon { min-width: 4.5ch; }
+.peekpanel .sx .m, .peekmodal .sx .m { font-size: 14px; letter-spacing: 0; }
+.peekwho .livedot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.peekwho .livedot.c0 { background: var(--peer0); } .peekwho .livedot.c1 { background: var(--peer1); } .peekwho .livedot.c2 { background: var(--peer2); }
+.peekwho .livedot.c3 { background: var(--peer3); } .peekwho .livedot.c4 { background: var(--peer4); } .peekwho .livedot.c5 { background: var(--peer5); }
+:root { --peer0: #2563eb; --peer1: #c2410c; --peer2: #15803d; --peer3: #9333ea; --peer4: #be185d; --peer5: #0e7490; }
+@media (prefers-color-scheme: dark) {
+  :root { --peer0: #60a5fa; --peer1: #fb923c; --peer2: #4ade80; --peer3: #c084fc; --peer4: #f472b6; --peer5: #22d3ee; }
+}
