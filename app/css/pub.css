@@ -22,6 +22,8 @@
 .gl.won { color: var(--fg); font-weight: 600; }
 .gl.lost { color: var(--muted); }
 .gl.ph { color: var(--muted); font-style: italic; }
+/* a playoff opponent not known yet, following a team */
+#schedout td.name.ph { color: var(--muted); font-style: italic; }
 .sched .gl { min-width: 14ch; }
 /* All rounds: a round's first team lines on one table row, its second
    team lines on the next, so a wrapped name keeps the lines level */
@@ -318,8 +320,14 @@ details.qd .qdmeta.track { line-height: 20px; }
 .livesheet .lshead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .livesheet .lshead h2 { margin: 0; font-size: 17px; text-transform: none; letter-spacing: normal; color: var(--fg); }
 .livesheet .lshead .icon { color: var(--fg); }
-a.livescore { text-decoration: none; }
-a.livescore:hover, a.livescore:focus-visible { text-decoration: underline; }
+/* Following a team: a game that opens is its whole row, with the arrow
+   at its end, lit up on hover like a game in the other views */
+#schedout tr[tabindex] { cursor: pointer; }
+#schedout tr[tabindex]:hover td { background: var(--hover-bg); }
+#schedout tr.nowrow[tabindex]:hover td { background: var(--pick); }
+#schedout tr[tabindex]:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; }
+#schedout .go { width: 1ch; padding-left: 0; text-align: center; font-size: 18px; line-height: 1; color: var(--muted); }
+#schedout tr[tabindex]:hover .go { color: var(--act); }
 /* the live sheet has two columns a team, not one a player: it can be
    read at a normal size, with the teams' full names over their columns */
 .livesheet .sx { width: auto; font-size: 14px; }
@@ -332,14 +340,39 @@ a.livescore:hover, a.livescore:focus-visible { text-decoration: underline; }
 .livesheet .sx .qn { padding-right: 8px; }
 .livesheet .sx .qs { padding-left: 10px; }
 .livesheet .lsfoot { display: flex; justify-content: flex-end; margin-top: 10px; }
-/* All rounds: the same arrow, at the end of a game's first line */
-.sched .gl[data-game], .sched .gl[data-live] { padding-right: 18px; position: relative; }
+/* All rounds: the same arrow, at the right of a game midway between its
+   two lines (the first line carries it), and the two lines light up as
+   one block (pubview.js renderSchedule marks them .hov), the 4px between
+   the rows filled by the first line's shadow */
+.sched .gl[data-game], .sched .gl[data-live], .sched .gl[data-roster] { padding-right: 18px; position: relative; }
 .sched .gl[tabindex]::after {
-  content: '\203A'; position: absolute; right: 4px; top: 50%; transform: translateY(-52%);
+  content: '\203A'; position: absolute; z-index: 1; right: 4px; top: calc(100% + 2px); transform: translateY(-55%);
   font-size: 18px; line-height: 1; color: var(--muted);
 }
-.sched .gl[tabindex]:hover::after { color: var(--act); }
+/* the current round's rows are already tinted: a game there lights up darker */
+table.sched .gl.hov { --hl: var(--hover-bg); background: var(--hl); }
+table.sched td.now .gl.hov { --hl: var(--pick); }
+.sched td.la .gl.hov { border-radius: 6px 6px 0 0; box-shadow: 0 4px 0 var(--hl); }
+.sched td.lb .gl.hov { border-radius: 0 0 6px 6px; }
+.sched .gl.hov[tabindex]::after { color: var(--act); }
 
 /* an archived tournament's Buzzpoints tab: a link to its live page (archive.js) */
 a.tab:hover { text-decoration: none; color: var(--fg); }
 a.tab span { font-size: .85em; }
+
+/* A game still to come opens its teams' rosters */
+.gl[data-roster] { cursor: pointer; }
+.gl[data-roster]:hover { background: var(--hover-bg); }
+.rosters { display: grid; grid-template-columns: repeat(2, minmax(14ch, max-content)); gap: 12px 36px; }
+.rosters .rname { font-weight: 600; margin-bottom: 6px; }
+.rosters .rname.ph { color: var(--muted); font-style: italic; font-weight: 400; }
+.rosters ul { list-style: none; margin: 0; padding: 0; }
+.rosters li { padding: 2px 0; white-space: nowrap; }
+.rosterpop {
+  position: absolute; z-index: 20; background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 16px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); max-width: calc(100vw - 32px); box-sizing: border-box;
+}
+.rosterpop .lshead h2 { font-size: 15px; }
+@media (max-width: 480px) { .rosters { grid-template-columns: repeat(2, minmax(0, max-content)); column-gap: 24px; } .rosters li { white-space: normal; } }
+/* the scoresheet's Scoresheet / Rosters views */
+.livesheet .lsviews { margin: -2px 0 12px; }

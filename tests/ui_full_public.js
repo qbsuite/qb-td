@@ -904,6 +904,25 @@ async function openBox(tab, sg) {
         rows: document.querySelectorAll('#livesheet tbody tr').length, cols: [...document.querySelectorAll('#livesheet thead tr:last-child th')].map((e) => e.textContent) })`);
       return (q(x.teams.slice().sort()) === q([sg.a, sg.b].sort()) && x.rows >= 20 && q(x.cols) === q(['', 'TU', 'Bonuses', 'TU', 'Bonuses', 'Score'])) || x;
     });
+    await check('sch-06c the scoresheet offers Scoresheet and Rosters, Scoresheet open', async () => {
+      const x = await tab.js(`[...document.querySelectorAll('#livesheet [data-lsview]')].map((a) => [a.textContent, a.classList.contains('on')])`);
+      return q(x) === q([['Scoresheet', true], ['Rosters', false]]) || x;
+    });
+    const size = await tab.js(`(() => { const m = document.querySelector('#livesheet .modal'); return [m.offsetWidth, m.offsetHeight]; })()`);
+    await tab.click('#livesheet [data-lsview="rosters"]');
+    await check('sch-06c Rosters: both teams\' players in place of the sheet, UG tags where the roster marks them, the window keeping its size', async () => {
+      const x = await tab.js(`(() => { const m = document.querySelector('#livesheet .modal');
+        return { sheet: !!m.querySelector('table.sx'), on: m.querySelector('[data-lsview].on').textContent,
+          teams: [...m.querySelectorAll('.rosters .rteam')].map((t) => [t.querySelector('.rname').textContent,
+            [...t.querySelectorAll('li')].map((l) => [l.firstChild.textContent, [...l.querySelectorAll('.ntag')].map((g) => g.textContent).join()])]),
+          size: [m.offsetWidth, m.offsetHeight], box: !!m.querySelector('[data-boxscore]') }; })()`);
+      const tags = (n) => (n === 'Elm' ? 'UG' : n === 'Cedar' ? 'DII' : '');
+      const want = [sg.a, sg.b].map((n) => [n, ROSTER[n].map((p) => [p, tags(n)])]);
+      return (!x.sheet && x.on === 'Rosters' && q(x.teams.map(([n, ps]) => [n.replace(/(UG|DII)+$/, ''), ps])) === q(want)
+        && x.size[0] >= size[0] && x.size[1] >= size[1] && x.box) || { x, want, size };
+    });
+    await tab.click('#livesheet [data-lsview="sheet"]');
+    await check('sch-06c Scoresheet goes back to the sheet', async () => (await tab.js(`!!document.querySelector('#livesheet table.sx') && !document.querySelector('#livesheet .rosters')`)) || 'no sheet');
   }
   await tab.click('#livesheet [data-boxscore]');
 }
@@ -1169,7 +1188,7 @@ async function sectionMain(br) {
   await tab.js('window.scrollTo(0, 0), true');
 
   // sch-08: follow a team
-  const teamRows = () => tab.js(`[...document.querySelectorAll('#schedout table tr')].map((tr) => [[...tr.children].map((c) => c.textContent.trim()), tr.classList.contains('nowrow'),
+  const teamRows = () => tab.js(`[...document.querySelectorAll('#schedout table tr')].map((tr) => [[...tr.children].slice(0, 4).map((c) => c.textContent.trim()), tr.classList.contains('nowrow'),
     !!tr.querySelector('td.name.ph') && getComputedStyle(tr.querySelector('td.name.ph')).fontStyle === 'italic'])`);
   const wantTeamRows = (name, results = {}) => {
     const out = [];
@@ -1200,6 +1219,96 @@ async function sectionMain(br) {
     const x = await tab.js(`[!!document.querySelector('table.sched'), [...document.querySelectorAll('#schedout th')].some((c) => c.textContent === 'Opponent')]`);
     return (x[0] && !x[1]) || x;
   });
+
+  /* --- a game still to come opens its teams' rosters --- */
+  await check('sch-13 rosters: before any game, each game with both teams known opens its rosters; an unfilled playoff slot opens nothing', async () => {
+    const x = await tab.js(`(() => { const t = [...document.querySelectorAll('table.sched')];
+      const lines = (tb) => [...tb.querySelectorAll('.gl')].filter((g) => !g.closest('.bye'));
+      return { prelims: lines(t[0]).map((g) => !!g.dataset.roster), playoffs: lines(t[1]).map((g) => !!g.dataset.roster),
+        stops: t[0].querySelectorAll('.gl[data-roster][tabindex]').length, games: lines(t[0]).length / 2 }; })()`);
+    return (x.prelims.length > 0 && x.prelims.every(Boolean) && x.playoffs.every((v) => !v) && x.stops === x.games) || x;
+  });
+  const markGame = (a, b) => tab.js(`(() => { document.querySelectorAll('[data-t]').forEach((e) => e.removeAttribute('data-t'));
+    const g = [...document.querySelectorAll('.nowgrid .gg')].find((e) => { const t = [...e.querySelectorAll('.gl .t')].map((x) => x.textContent); return t.includes(${q(a)}) && t.includes(${q(b)}); });
+    if (!g) return false; g.setAttribute('data-t', '1'); return true; })()`);
+  const card = () => tab.js(`(() => { const c = document.querySelector('#rostersheet'); if (!c) return null; const r = c.getBoundingClientRect();
+    return { head: c.querySelector('h2').textContent, cls: c.className,
+      teams: [...c.querySelectorAll('.rteam')].map((t) => [t.querySelector('.rname').firstChild.textContent,
+        [...t.querySelectorAll('li')].map((l) => [l.firstChild.textContent, [...l.querySelectorAll('.ntag')].map((g) => g.textContent).join()])]),
+      left: r.left, right: r.right, fits: r.left >= 0 && r.right <= document.documentElement.clientWidth, focus: document.activeElement === c.querySelector('[data-close]') }; })()`);
+  const rosterOf = (n, tag = '') => [n, ROSTER[n].map((p) => [p, tag])];
+  await tab.click('[data-schedview="now"]');
+  await tab.wait(`!!document.querySelector('.nowgrid')`, 'Now');
+  await check('sch-13 rosters: in Now each game still to come has the arrow that says it opens', async () => {
+    const x = await tab.js(`[...document.querySelectorAll('.nowgrid .gg')].map((g) => [g.classList.contains('open'), !!g.querySelector('.gopen'), !!g.querySelector('[data-roster]')])`);
+    return (x.length > 0 && x.every((g) => g.every(Boolean))) || x;
+  });
+  await markGame('Dogwood', 'Elm');
+  await tab.press('[data-t] .groom');
+  await check('sch-13 rosters: a game still to come opens a card with its round and room, both teams\' players and their UG tags, the close button focused', async () => {
+    const x = await card();
+    return (x && x.cls.includes('rosterpop') && /^Round 1 · Room 10[123]$/.test(x.head) && x.fits && x.focus
+      && q(x.teams.slice().sort()) === q([rosterOf('Dogwood'), rosterOf('Elm', 'UG')])) || x;
+  });
+  await check('sch-13 rosters: the card sits under the game or over it, not on it', async () => {
+    const x = await tab.js(`(() => { const c = document.querySelector('#rostersheet').getBoundingClientRect(); const g = document.querySelector('[data-t]').getBoundingClientRect();
+      return { below: c.top >= g.bottom, above: c.bottom <= g.top }; })()`);
+    return x.below || x.above || x;
+  });
+  await tab.js(`document.querySelector('#rostersheet').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
+  await check('sch-13 rosters: Escape closes the card, focus back on the game', async () => {
+    const x = await tab.js(`[!!document.querySelector('#rostersheet'), !!document.activeElement.closest('[data-t]')]`);
+    return (!x[0] && x[1]) || x;
+  });
+  await tab.press('[data-t] .groom');
+  await tab.wait(`!!document.querySelector('#rostersheet')`, 'the card');
+  await tab.press('[data-t] .groom');
+  await check('sch-13 rosters: the same game again closes the card', async () => !(await tab.exists('#rostersheet')) || 'still open');
+  await tab.press('[data-t] .groom');
+  await tab.wait(`!!document.querySelector('#rostersheet')`, 'the card');
+  // the card may lie over the games below it, so the next is opened from the keyboard
+  await markGame('Cedar', 'Fir');
+  await tab.key('[data-t] [data-roster][tabindex]', 'Enter');
+  await check('sch-13 rosters: another game swaps the card for its own (DII tags where the roster marks them)', async () => {
+    const x = await card();
+    return (x && q(x.teams.map((t) => t[0]).sort()) === q(['Cedar', 'Fir'])
+      && q(x.teams.find((t) => t[0] === 'Cedar')) === q(rosterOf('Cedar', 'DII')) && (await tab.js(`document.querySelectorAll('#rostersheet').length`)) === 1) || x;
+  });
+  await tab.pressAt(5, 5);
+  await check('sch-13 rosters: a click elsewhere closes the card', async () => !(await tab.exists('#rostersheet')) || 'still open');
+  await tab.select('#teamsel', 'Elm');
+  await check('sch-13 rosters: following a team, each game still to come is a row with the arrow that opens the card', async () => {
+    const x = await tab.js(`[...document.querySelectorAll('#schedout tr')].slice(1).map((tr) => [tr.querySelector('td.name') ? tr.querySelector('td.name').textContent : '',
+      tr.hasAttribute('data-roster') && tr.tabIndex === 0, tr.querySelector('td.go').textContent])`);
+    return (x.length > 0 && x.every(([n, open, go]) => (open ? go === '\u203a' : go === '' && /^[AB]?\d|^Bye$|^$|—/.test(n)))) || x;
+  });
+  await tab.hover('#schedout tr[data-roster] td.name');
+  await check('sch-13 rosters: following a team, hovering a game lights its whole row up', async () => {
+    const x = await tab.js(`[...document.querySelector('#schedout tr[data-roster]').children].map((c) => getComputedStyle(c).backgroundColor)`);
+    const bg = await tab.js(`getComputedStyle(document.querySelector('#schedout tr:not([tabindex]) td') || document.body).backgroundColor`);
+    return (new Set(x).size === 1 && x[0] !== bg && x[0] !== 'rgba(0, 0, 0, 0)') || { x, bg };
+  });
+  await tab.click('#schedout tr[data-roster]');
+  await check('sch-13 rosters: the row opens the card with Elm and that opponent', async () => {
+    const x = await card();
+    const opp = await tab.js(`document.querySelector('#schedout tr[data-roster] td.name').textContent`);
+    return (x && q(x.teams.map((t) => t[0]).sort()) === q(['Elm', opp].sort())) || { x, opp };
+  });
+  await tab.pressAt(5, 5);
+  await tab.select('#teamsel', '');
+  await tab.view('phone');
+  await tab.click('[data-schedview="now"]');
+  await markGame('Dogwood', 'Elm');
+  await tab.press('[data-t] .groom');
+  await check('sch-13 rosters on a phone: the card fits the screen, the two teams side by side', async () => {
+    const x = await tab.js(`(() => { const c = document.querySelector('#rostersheet'); if (!c) return null; const r = c.getBoundingClientRect();
+      const t = [...c.querySelectorAll('.rteam')].map((e) => e.getBoundingClientRect());
+      return { fits: r.left >= 0 && r.right <= document.documentElement.clientWidth, side: t.length === 2 && Math.abs(t[0].top - t[1].top) < 2,
+        page: document.documentElement.scrollWidth <= innerWidth }; })()`);
+    return (x && x.fits && x.side && x.page) || x;
+  });
+  await tab.pressAt(5, 5);
+  await tab.view('desktop');
 
   /* --- round 1 --- */
   await tab.click('[data-schedview="now"]');
@@ -1359,10 +1468,19 @@ async function sectionMain(br) {
     const want = [[['Round', 'Opponent', 'Room', 'Result'], false], ...wantTeamRows('Alder', res).map((row) => [row, row[0] === '3'])];
     return q(x) === q(want) || { x, want };
   });
-  await bug('sch-08 follow a team: a placeholder opponent is italic', async () => {
+  await check('sch-08 follow a team: a placeholder opponent is italic', async () => {
     const x = await tab.js(`[...document.querySelectorAll('#schedout td.name')].filter((c) => /^B\\d$/.test(c.textContent)).map((c) => [c.className, getComputedStyle(c).fontStyle])`);
     return (x.length === 2 && x.every(([cls, fs]) => cls.includes('ph') && fs === 'italic')) || x;
-  }, 'the team view marks a placeholder opponent with class "ph", but no rule styles it (td.css styles .ph only inside table.sched, pub.css only .gl.ph), so "B1" reads like a team');
+  });
+  await check('sch-08 follow a team: a played game is a row with the arrow, and opens its scoresheet with Box score', async () => {
+    const go = await tab.js(`[...document.querySelectorAll('#schedout tr[data-game]')].map((tr) => [tr.tabIndex, tr.querySelector('td.go').textContent])`);
+    await tab.click('#schedout tr[data-game]');
+    await tab.wait(`!!document.querySelector('#livesheet [data-boxscore]')`, 'the scoresheet popup');
+    const teams = await tab.js(`[...document.querySelectorAll('#livesheet th.tn')].map((e) => e.textContent)`);
+    await tab.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
+    const back = await tab.js(`!document.querySelector('#livesheet') && document.activeElement.matches('#schedout tr[data-game]')`);
+    return (go.length === 2 && go.every(([t, a]) => t === 0 && a === '\u203a') && teams.includes('Alder') && back) || { go, teams, back };
+  });
   await tab.select('#teamsel', 'Fir');
   await check('sch-08 follow a team: a loss reads L a–b, a forfeit "(forfeit)"', async () => {
     const x = (await teamRows()).slice(1).map((row) => row[0][3]);
@@ -1370,6 +1488,17 @@ async function sectionMain(br) {
   });
   await tab.select('#teamsel', '');
   await tab.click('[data-schedview="all"]');
+  await tab.hover(`table.sched .gl[data-game]:not([tabindex])`);
+  await check('sch-06 All rounds: hovering either line of a game lights both up as one block, the arrow midway between them', async () => {
+    const x = await tab.js(`(() => { const b = document.querySelector('table.sched .gl[data-game]:not([tabindex])');
+      const a = document.querySelector('table.sched .gl[tabindex][data-game="' + b.dataset.game + '"]');
+      const ra = a.getBoundingClientRect(); const rb = b.getBoundingClientRect(); const arrow = getComputedStyle(a, '::after');
+      const mid = ra.top + parseFloat(arrow.top) - parseFloat(arrow.height) * 0.05;
+      return { lit: [a, b].map((e) => getComputedStyle(e).backgroundColor), others: document.querySelectorAll('table.sched .gl.hov').length,
+        shadow: getComputedStyle(a).boxShadow, gap: rb.top - ra.bottom, mid: Math.round(mid), want: Math.round((ra.top + rb.bottom) / 2) }; })()`);
+    return (x.lit[0] === x.lit[1] && x.lit[0] !== 'rgba(0, 0, 0, 0)' && x.others === 2 && x.shadow.includes(x.gap + 'px') && Math.abs(x.mid - x.want) <= 2) || x;
+  });
+  await tab.S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   await check('sch-05 styling: filled playoff slots are plain, the ones still waiting italic', async () => {
     const x = await tab.js(`[...document.querySelectorAll('table.sched')[1].querySelectorAll('.gl')].map((g) => [g.querySelector('.t').textContent, g.classList.contains('ph')])`);
     return (x.every(([n, ph]) => (/^B\d$/.test(n) ? ph : !ph)) && x.some(([n]) => n === 'Alder')) || x;

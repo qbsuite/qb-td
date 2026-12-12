@@ -13,7 +13,7 @@
 // so behind a moderator's upload).
 
 import { pub, esc, usingStaticData, usingArchive, LIVE, download, API, CODE_FIELD } from './api.js';
-import { parseRoster, rosterNameMap, resultOf } from '../engine/qbj.js';
+import { parseRoster, rosterNameMap, resultOf, rosterTracking } from '../engine/qbj.js';
 import { readGames } from '../engine/games.js';
 import { dedupeMatches } from '../engine/stats.js';
 import { buildReport, reportData } from '../engine/report.js';
@@ -323,10 +323,12 @@ function nameHtml(name, short) {
 // muted, a playoff placeholder italic. A played game's scores (`game`
 // set) open its box score in Stats.
 // A played game's lines open its box score, the whole game and not only
-// its score; the first line is the one a keyboard stops on (`lead`).
-function lineHtml(slot, name, pts, won, lost, { short = false, game = null, lead = false } = {}) {
+// its score; a game still to come opens its teams' rosters (`roster`).
+// The first line is the one a keyboard stops on (`lead`).
+function lineHtml(slot, name, pts, won, lost, { short = false, game = null, roster = null, lead = false } = {}) {
   const score = pts === null ? '' : `<span class="s">${pts}</span>`;
-  const open = game ? ` data-game="${esc(game)}"${lead ? ' tabindex="0" role="button" title="Box score"' : ''}` : '';
+  const [attr, key, title] = game ? ['data-game', game, 'Box score'] : roster ? ['data-roster', roster, 'Rosters'] : [];
+  const open = attr ? ` ${attr}="${esc(key)}"${lead ? ` tabindex="0" role="button" title="${title}"` : ''}` : '';
   return `<div class="gl${won ? ' won' : ''}${lost ? ' lost' : ''}${slot && slot.label ? ' ph' : ''}"${open}>`
     + `<span class="t">${name ? nameHtml(name, short) : '—'}</span>${score}</div>`;
 }
@@ -373,7 +375,8 @@ function gameLines(g, round, results, short = false) {
     return [lineHtml(g.a, a, pa, pa > pb, pa < pb, { short }), lineHtml(g.b, b, pb, pb > pa, pb < pa, { short })];
   }
   if (!m) {
-    return [lineHtml(g.a, a, null, false, false, { short }), lineHtml(g.b, b, null, false, false, { short })];
+    const roster = rosterKey(g, round);
+    return [lineHtml(g.a, a, null, false, false, { short, roster, lead: true }), lineHtml(g.b, b, null, false, false, { short, roster })];
   }
   const ma = m.teams.find((t) => t.name === a);
   const mb = m.teams.find((t) => t.name === b);
@@ -384,6 +387,16 @@ function gameLines(g, round, results, short = false) {
     lineHtml(g.b, b, shown(mb, ma), resultOf(mb, ma) === 'W', resultOf(mb, ma) === 'L', { short, game })];
 }
 const gameCell = (g, round, results) => gameLines(g, round, results).join('');
+
+// A game still to come opens its two teams' rosters (openRosters), once
+// either team is known and on the roster: its key is round|room|a|b, or
+// null for a game with nothing to show.
+const rosterTeam = (name) => (name && roster && roster.find((t) => t.name === name)) || null;
+function rosterKey(g, round) {
+  const names = [g.a, g.b].map((s) => (s && s.team ? slotText(s) : ''));
+  if (!names.some((n) => rosterTeam(n))) return null;
+  return [round.round, g.room, slotText(g.a) || '', slotText(g.b) || ''].map((x) => encodeURIComponent(x)).join('|');
+}
 
 // A game in play: the running score where the final one goes, marked
 // live, and a bar under it that fills as the questions go by.
@@ -492,7 +505,7 @@ function renderNow(box) {
           // a game that opens (box score, or live scoresheet) says so at
           // rest, with an arrow: a phone has no hover to tell it
           const cell = gameCell(g, b.r, results);
-          const open = /data-(game|live)=/.test(cell);
+          const open = /data-(game|live|roster)=/.test(cell);
           return `<div class="gg${open ? ' open' : ''}">
           ${roomName(g) ? `<div class="groom">${esc(roomName(g))}</div>` : ''}
           ${cell}${open ? '<span class="gopen" aria-hidden="true">\u203a</span>' : ''}</div>`;
@@ -519,7 +532,7 @@ function renderTeamView(box, team) {
         let result = '<span class="muted">–</span>';
         if (lv) {
           const [pa, pb] = slotText(g.a) === team ? lv : [lv[1], lv[0]];
-          result = `<a href="#" class="livescore" data-live="${lv[2].room}" title="Scoresheet">${pa}–${pb}</a>`;
+          result = `<span class="livescore">${pa}–${pb}</span>`;
         }
         const ended = !lv && !m ? endedScoreOf(g, round, slotText(g.a), slotText(g.b)) : null;
         if (ended) {
@@ -535,17 +548,25 @@ function renderTeamView(box, team) {
             result = won ? `<span class="wtag">W ${score}</span>` : `<span class="muted">L ${score}</span>`;
           }
         }
-        rows.push(`<tr${round.round === live ? ' class="nowrow"' : ''}><td class="roundcell">${isTbRound(round.round) ? 'T' + (round.round - TB_ROUND) : round.round}</td>
+        // the whole row opens the game, as in the other views: a played
+        // one its box score, a live one its scoresheet, one still to come
+        // both rosters
+        const rk = !lv && !m && !ended ? rosterKey(g, round) : null;
+        const [attr, key, title] = lv ? ['data-live', lv[2].room, 'Scoresheet']
+          : m ? ['data-game', [round.round, slotText(g.a), slotText(g.b)].map((x) => encodeURIComponent(x)).join('|'), 'Box score']
+            : rk ? ['data-roster', rk, 'Rosters'] : [];
+        const open = attr ? ` ${attr}="${esc(key)}" tabindex="0" role="button" title="${title}"` : '';
+        rows.push(`<tr${round.round === live ? ' class="nowrow"' : ''}${open}><td class="roundcell">${isTbRound(round.round) ? 'T' + (round.round - TB_ROUND) : round.round}</td>
           <td class="name${oppSlot && oppSlot.label ? ' ph' : ''}">${esc(opp) || '—'}</td>
-          <td class="muted">${esc(room)}</td><td class="num">${result}</td></tr>`);
+          <td class="muted">${esc(room)}</td><td class="num">${result}</td><td class="go">${attr ? '\u203a' : ''}</td></tr>`);
       } else if (round.byes.some((s) => slotText(s) === team)) {
         rows.push(`<tr><td class="roundcell">${isTbRound(round.round) ? 'T' + (round.round - TB_ROUND) : round.round}</td>
-          <td class="muted">Bye</td><td></td><td></td></tr>`);
+          <td class="muted">Bye</td><td></td><td></td><td class="go"></td></tr>`);
       }
     }
   }
   box.innerHTML = `<div class="tablewrap"><table>
-    <tr><th>Round</th><th>Opponent</th><th>Room</th><th class="num">Result</th></tr>
+    <tr><th>Round</th><th>Opponent</th><th>Room</th><th class="num">Result</th><th class="go"></th></tr>
     ${rows.join('')}</table></div>`;
 }
 
@@ -679,7 +700,7 @@ function renderSchedule(box) {
   renderSchedOut();
   // a game opened from the keyboard, as a click would
   $('schedout').addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-live][tabindex], [data-game][tabindex]')) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-live][tabindex], [data-game][tabindex], [data-roster][tabindex]')) {
       e.preventDefault();
       e.target.click();
     }
@@ -687,15 +708,35 @@ function renderSchedule(box) {
   $('schedout').addEventListener('click', (e) => {
     // anywhere on a game that opens: its room name and arrow too
     const gg = e.target.closest('.gg.open');
-    const t = e.target.closest('[data-live], [data-game]') || (gg && gg.querySelector('[data-live], [data-game]'));
+    const opens = '[data-live], [data-game], [data-roster]';
+    const t = e.target.closest(opens) || (gg && gg.querySelector(opens));
     if (t && !t.contains(e.target)) { e.preventDefault(); t.click(); return; }
     const lv = e.target.closest('[data-live]');
     if (lv) { e.preventDefault(); openLive(Number(lv.dataset.live), lv); return; }
+    const rs = e.target.closest('[data-roster]');
+    if (rs) { e.preventDefault(); openRosters(rs.dataset.roster, rs); return; }
     const a = e.target.closest('[data-game]');
     if (!a) return;
     e.preventDefault();
     openDone(a.dataset.game, a);
   });
+  // All rounds puts a game's two lines on two table rows: either one, or
+  // a live game's bar, lights the whole game up as one
+  let lit = [];
+  const light = (el) => {
+    for (const x of lit) x.classList.remove('hov');
+    lit = [];
+    const g = el && el.closest('.sched [data-game], .sched [data-live], .sched [data-roster]');
+    if (!g) return;
+    const attr = ['data-game', 'data-live', 'data-roster'].find((x) => g.hasAttribute(x));
+    const tr = g.closest('tr');
+    const rows = g.closest('td.la') ? [tr, tr.nextElementSibling] : [tr.previousElementSibling, tr];
+    const sel = `.gl[${attr}="${CSS.escape(g.getAttribute(attr))}"]`;
+    lit = rows.filter(Boolean).flatMap((r) => [...r.querySelectorAll(sel)]);
+    for (const x of lit) x.classList.add('hov');
+  };
+  $('schedout').addEventListener('mouseover', (e) => light(e.target));
+  $('schedout').addEventListener('mouseleave', () => light(null));
 }
 
 // A cut name's full name, in one label laid over the page (a table's
@@ -2249,19 +2290,122 @@ function drawLive() {
     back.className = 'modalback livesheet';
     back.addEventListener('click', (e) => {
       if (e.target.closest('[data-boxscore]')) { const { key } = liveOpen; closeLive(false); openGame(key); return; }
+      const v = e.target.closest('[data-lsview]');
+      if (v) {
+        e.preventDefault();
+        // Rosters keeps the window the size the sheet gave it
+        const m = back.querySelector('.modal');
+        if (liveOpen.view !== 'rosters') liveOpen.size = m ? [m.offsetWidth, m.offsetHeight] : null;
+        liveOpen.view = v.dataset.lsview;
+        drawLive();
+        const on = back.querySelector('[data-lsview].on');
+        if (on) on.focus({ preventScroll: true });
+        return;
+      }
       if (e.target === back || e.target.closest('[data-close]')) closeLive();
     });
     document.body.appendChild(back);
     document.addEventListener('keydown', liveKey);
   }
   const of = s.of || 20;
-  back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="livesheethead">
-    <div class="lshead"><h2 id="livesheethead">Round ${s.round}${room ? ' · ' + esc(room.name) : ''}</h2>
+  // the two teams' rosters, a view beside the sheet once either team has one
+  const rosters = Boolean(rosterTeam(s.a) || rosterTeam(s.b));
+  const view = rosters && liveOpen.view === 'rosters' ? 'rosters' : 'sheet';
+  const body = view === 'rosters' ? rosterColsHtml(s.a, s.b)
+    : sheetHtml(liveSheet(s.sh || [], [s.a, s.b], of), of, { bonusHead: 'Bonuses' });
+  const tabs = rosters ? `<div class="views lsviews">${[['sheet', 'Scoresheet'], ['rosters', 'Rosters']].map(([v, l]) =>
+    `<a href="#" class="view${view === v ? ' on' : ''}" data-lsview="${v}"${view === v ? ' aria-current="true"' : ''}>${l}</a>`).join('')}</div>` : '';
+  const size = view === 'rosters' && liveOpen.size ? ` style="min-width:${liveOpen.size[0]}px;min-height:${liveOpen.size[1]}px"` : '';
+  back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="livesheethead"${size}>
+    <div class="lshead"><h2 id="livesheethead">${roundLabel(s.round)}${room ? ' · ' + esc(room.name) : ''}</h2>
       <button class="icon" data-close ${named('Close')}>${ICON.close}</button></div>
-    ${sheetHtml(liveSheet(s.sh || [], [s.a, s.b], of), of, { bonusHead: 'Bonuses' })}
+    ${tabs}${body}
     ${liveOpen.key ? '<div class="lsfoot"><button class="linkbtn" data-boxscore>Box score</button></div>' : ''}
   </div>`;
   if (first) back.querySelector('[data-close]').focus({ preventScroll: true });
+}
+
+// A game still to come: both teams' rosters, with their Undergraduate and
+// Division II marks when the tournament tracks them (as Stats does). The
+// scoresheet's Rosters view shows the same two columns.
+let rosterOpen = null; // { key, back: where focus returns }
+function rosterColsHtml(a, b) {
+  const rules = rankFormat(state.format) || {};
+  const tracked = rosterTracking(roster || []);
+  const ug = Boolean(rules.trackUG ?? tracked.trackUG);
+  const d2 = Boolean(rules.trackDiv2 ?? tracked.trackDiv2);
+  const marks = (x) => markTags({ ug: ug && Boolean(x && x.ug), d2: d2 && Boolean(x && x.d2) });
+  const side = (name) => {
+    const t = rosterTeam(name);
+    if (!t) return `<div class="rteam"><div class="rname ph">${esc(name) || '—'}</div></div>`;
+    return `<div class="rteam"><div class="rname">${esc(t.name)}${marks(t)}</div>
+      <ul>${t.players.map((p) => `<li>${esc(p)}${marks((t.marks || {})[p])}</li>`).join('')}</ul></div>`;
+  };
+  return `<div class="rosters">${side(a)}${side(b)}</div>`;
+}
+// A card under the game (over it when there's no room below), which
+// scrolls with the page; a click anywhere else, or Escape, closes it.
+function openRosters(key, from) {
+  closeRosters(false);
+  rosterOpen = { key, back: from || null };
+  const [round, room, a, b] = key.split('|').map((x) => decodeURIComponent(x));
+  const rm = schedule && schedule.rooms[Number(room)];
+  const el = document.createElement('div');
+  el.id = 'rostersheet';
+  el.className = 'rosterpop livesheet';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-labelledby', 'rostershead');
+  el.innerHTML = `<div class="lshead"><h2 id="rostershead">${roundLabel(Number(round))}${rm ? ' · ' + esc(rm.name) : ''}</h2>
+      <button class="icon" data-close ${named('Close')}>${ICON.close}</button></div>
+    ${rosterColsHtml(a, b)}`;
+  el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeRosters(); });
+  document.body.appendChild(el);
+  placePop(el, key, from);
+  document.addEventListener('keydown', rosterKeyDown);
+  document.addEventListener('click', rosterOutside, true);
+  window.addEventListener('scroll', rosterScroll, true);
+  el.querySelector('[data-close]').focus({ preventScroll: true });
+}
+// the whole game: both its lines (two table cells in All rounds), its card in Now
+function placePop(el, key, from) {
+  const parts = [...document.querySelectorAll('#schedout [data-roster]')].filter((x) => x.dataset.roster === key);
+  const gg = from && from.closest('.gg');
+  if (gg) parts.push(gg);
+  if (!parts.length && from) parts.push(from);
+  if (!parts.length) return;
+  const rs = parts.map((x) => x.getBoundingClientRect());
+  const r = { left: Math.min(...rs.map((x) => x.left)), top: Math.min(...rs.map((x) => x.top)), bottom: Math.max(...rs.map((x) => x.bottom)) };
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const below = r.bottom + 6 + h <= window.innerHeight - 8 || r.top - 6 - h < 8;
+  el.style.left = (window.scrollX + Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8))) + 'px';
+  el.style.top = (window.scrollY + (below ? r.bottom + 6 : r.top - 6 - h)) + 'px';
+}
+function closeRosters(refocus = true) {
+  const back = refocus && rosterOpen && rosterOpen.back;
+  rosterOpen = null;
+  const el = $('rostersheet');
+  if (el) el.remove();
+  document.removeEventListener('keydown', rosterKeyDown);
+  document.removeEventListener('click', rosterOutside, true);
+  window.removeEventListener('scroll', rosterScroll, true);
+  if (back && back.isConnected) back.focus({ preventScroll: true });
+}
+const rosterKeyDown = (e) => { if (e.key === 'Escape') closeRosters(); };
+// a click outside closes the card; on the same game, it only closes it
+function rosterOutside(e) {
+  const el = $('rostersheet');
+  if (!el || el.contains(e.target)) return;
+  const gg = e.target.closest('.gg.open');
+  const o = e.target.closest('[data-roster]') || (gg && gg.querySelector('[data-roster]'));
+  const same = o && rosterOpen && o.dataset.roster === rosterOpen.key;
+  closeRosters(false);
+  if (same) { e.preventDefault(); e.stopPropagation(); }
+}
+// a table scrolled sideways moves the game out from under the card
+function rosterScroll(e) {
+  const el = $('rostersheet');
+  if (el && e.target !== document && !el.contains(e.target)) closeRosters(false);
 }
 
 function ensureLive() {

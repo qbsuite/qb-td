@@ -20,6 +20,12 @@ Release Notes for 12/12/2026
 [ PUBLIC PAGE ]
 - A live score in All rounds no longer wraps under its dot.
 - A finished game keeps its final score while its result is on the way, instead of showing none.
+- Pressing a game that hasn't started shows both teams' rosters.
+- Scoresheets have a Rosters view beside the sheet.
+- A tiebreaker's scoresheet is headed "Tiebreaker 1", not "Round 901".
+- Following a team, a game's row opens its scoresheet, or both rosters before it starts.
+- Following a team, a playoff opponent not known yet is in grey italics, as in the rounds.
+- In All rounds, a game's two lines light up together, with the arrow centred between them.
 
 [ UI ]
 - The close button on scoresheets and the buzzer is a centred X.
