@@ -43,6 +43,13 @@ let state = null;
 // The live room (live_client.js): each room's running score, room id
 // (bucket) -> {round, a, b, sa, sb, tu, of}; empty without a live room
 let liveScores = new Map();
+// A game whose room said it ended (its upload landed): the last score seen,
+// room id -> {s, at}. The result reaches this page only with the next stats
+// publish, a minute or so after the upload, so until then the game shows
+// this score as a finished game instead of none (endedScoreOf).
+const endedScores = new Map();
+const ENDED_KEEP_MS = 10 * 60 * 1000;
+let seenScores = new Map(); // the scores as last drawn: what an end frame ended
 let lastVersion = null;    // stats bundle stamp
 let lastSched = undefined; // schedule stamp (null = none)
 let matches = [];
@@ -341,6 +348,18 @@ function liveScoreOf(g, round, a, b) {
   return null;
 }
 
+// A game that ended before its result reached this page: its last live
+// score, as [points of a, points of b], or null.
+function endedScoreOf(g, round, a, b) {
+  if (!endedScores.size || !a || !b || !schedule) return null;
+  const room = schedule.rooms[g.room];
+  const e = room && room.bucket != null ? endedScores.get(room.bucket) : null;
+  if (!e || Date.now() - e.at > ENDED_KEEP_MS || e.s.round !== round.round) return null;
+  if (e.s.a === a && e.s.b === b) return [e.s.sa, e.s.sb];
+  if (e.s.a === b && e.s.b === a) return [e.s.sb, e.s.sa];
+  return null;
+}
+
 // A game's two team lines, as [first, second]; `short` cuts long names.
 function gameLines(g, round, results, short = false) {
   const a = slotText(g.a);
@@ -348,6 +367,11 @@ function gameLines(g, round, results, short = false) {
   const m = a && b && g.a.team && g.b.team ? resultFor(results, round, a, b) : null;
   const lv = liveScoreOf(g, round, a, b);
   if (lv) return liveLines(g, a, b, lv, short);
+  const ended = m ? null : endedScoreOf(g, round, a, b);
+  if (ended) {
+    const [pa, pb] = ended;
+    return [lineHtml(g.a, a, pa, pa > pb, pa < pb, { short }), lineHtml(g.b, b, pb, pb > pa, pb < pa, { short })];
+  }
   if (!m) {
     return [lineHtml(g.a, a, null, false, false, { short }), lineHtml(g.b, b, null, false, false, { short })];
   }
@@ -496,6 +520,11 @@ function renderTeamView(box, team) {
         if (lv) {
           const [pa, pb] = slotText(g.a) === team ? lv : [lv[1], lv[0]];
           result = `<a href="#" class="livescore" data-live="${lv[2].room}" title="Scoresheet">${pa}–${pb}</a>`;
+        }
+        const ended = !lv && !m ? endedScoreOf(g, round, slotText(g.a), slotText(g.b)) : null;
+        if (ended) {
+          const [pa, pb] = slotText(g.a) === team ? ended : [ended[1], ended[0]];
+          result = pa > pb ? `<span class="wtag">W ${pa}–${pb}</span>` : `<span class="muted">${pa < pb ? 'L ' : ''}${pa}–${pb}</span>`;
         }
         if (m) {
           const mine = m.teams.find((t) => t.name === team);
@@ -2143,6 +2172,13 @@ function pubLoad(at) {
 }
 function onLive(why, scores, msg) {
   if (why === 'scores') {
+    if (msg && msg.t === 'end') {
+      const s = seenScores.get(msg.room);
+      if (s && (!msg.round || s.round === msg.round)) endedScores.set(msg.room, { s, at: Date.now() });
+    }
+    // a room scoring again is playing its next game
+    for (const room of scores.keys()) endedScores.delete(room);
+    seenScores = new Map(scores);
     liveScores = scores;
     if (tab === 'schedule') renderSchedOut();
     if (liveOpen) drawLive();
@@ -2155,7 +2191,7 @@ function onLive(why, scores, msg) {
     livePoll = setInterval(() => { if (document.visibilityState === 'visible') autoLoad(); }, LIVE_POLL_MS);
   }
   if ((why === 'live' || why === 'back' || why === 'over') && livePoll) { clearInterval(livePoll); livePoll = null; }
-  if (why === 'over') { liveScores = new Map(); if (tab === 'schedule') renderSchedOut(); buzzerScores(); }
+  if (why === 'over') { liveScores = new Map(); endedScores.clear(); if (tab === 'schedule') renderSchedOut(); buzzerScores(); }
 }
 // A game's scoresheet by team (scoresheet.js liveRows: no players, no
 // categories), over the page. A game in play fills in as the room moves

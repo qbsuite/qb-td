@@ -117,7 +117,8 @@ export function watchLive({ slug, rt, role, on }) {
       tell('games', games);
     }
     if (m.t === 'g.live') { games.set(m.room, m.games || []); tell('games', games); return; }
-    if (applyScore(scores, m)) tell('scores');
+    // the frame rides along: the public page keeps the score an end frame ends
+    if (applyScore(scores, m)) tell('scores', m);
     else if (m.t === 'pub' || m.t === 'rev') tell(m.t, m);
   };
   // what a follower hears: the leader's frames, its status, and on asking, the scores

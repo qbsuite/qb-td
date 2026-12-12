@@ -19,6 +19,7 @@ Release Notes for 12/12/2026
 
 [ PUBLIC PAGE ]
 - A live score in All rounds no longer wraps under its dot.
+- A finished game keeps its final score while its result is on the way, instead of showing none.
 
 [ UI ]
 - The close button on scoresheets and the buzzer is a centred X.
