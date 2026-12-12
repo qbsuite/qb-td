@@ -1043,7 +1043,7 @@ table.chlist tr.r-new td:first-child { box-shadow: inset 3px 0 #d9534f; }
 .peekmodal .modal { width: max-content; max-width: calc(100% - 32px); max-height: calc(100% - 48px); overflow: auto; box-sizing: border-box; }
 .peekhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .peekhead h2 { margin: 0; font-size: 17px; text-transform: none; letter-spacing: normal; color: var(--fg); }
-.peekhead .linkbtn { font-size: 22px; line-height: 1; padding: 2px 6px; }
+.peekhead .icon { color: var(--fg); }
 /* the sheet as the public page's live popup draws it (pub.css .livesheet) */
 .peekpanel .sx, .peekmodal .sx { width: auto; font-size: 14px; }
 .peekpanel table.sx th, .peekmodal table.sx th { font-size: 12px; padding: 0 4px 4px; }

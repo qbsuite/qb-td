@@ -10,6 +10,7 @@ import { demoRoom } from './buzzer_demo.js';
 import { joinRoom, beep, esc, shortNames, sound, orderHtml, soundHtml, wireSound, teamsHtml } from './buzzer_client.js';
 import { liveSheet, liveDetail, teamInitials } from '../engine/scoresheet.js';
 import { sheetHtml } from './sheetview.js';
+import { ICON, named } from './icons.js';
 
 // a token lasts up to 12 hours: ask for a new one once it is 10 hours old
 const TOKEN_FRESH_MS = 10 * 60 * 60 * 1000;
@@ -722,7 +723,7 @@ export function mountBuzzer(p) {
     const sheet = document.createElement('div');
     sheet.className = 'bzsheet';
     sheet.hidden = true;
-    sheet.innerHTML = '<button class="bzclose" aria-label="Close">×</button>';
+    sheet.innerHTML = `<button class="bzclose" ${named('Close')}>${ICON.close}</button>`;
     sheet.append(panel);
     document.body.append(fab, sheet);
     // opened in a tab without the room (the buzzer was in another, since

@@ -34,6 +34,7 @@ import { buildScoresheet, liveSheet, liveRows } from '../engine/scoresheet.js';
 import { sheetHtml } from './sheetview.js';
 import { effectiveFormat, rankFormat } from './read_core.js';
 import { watchLive } from './live_client.js';
+import { ICON, named } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const slug = new URLSearchParams(location.search).get('t') || '';
@@ -2220,7 +2221,7 @@ function drawLive() {
   const of = s.of || 20;
   back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="livesheethead">
     <div class="lshead"><h2 id="livesheethead">Round ${s.round}${room ? ' · ' + esc(room.name) : ''}</h2>
-      <button class="linkbtn" data-close aria-label="Close">&times;</button></div>
+      <button class="icon" data-close ${named('Close')}>${ICON.close}</button></div>
     ${sheetHtml(liveSheet(s.sh || [], [s.a, s.b], of), of, { bonusHead: 'Bonuses' })}
     ${liveOpen.key ? '<div class="lsfoot"><button class="linkbtn" data-boxscore>Box score</button></div>' : ''}
   </div>`;

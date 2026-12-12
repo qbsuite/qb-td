@@ -15,6 +15,7 @@
 import { liveSheet, liveDetail } from '../engine/scoresheet.js';
 import { sheetHtml } from './sheetview.js';
 import { esc } from './api.js';
+import { ICON, named } from './icons.js';
 import { shareKey, unsealDevice, colorsFor, browserTag } from './share.js';
 import { deviceId } from './buzzer_client.js';
 
@@ -118,7 +119,7 @@ export function makePeek(ctx) {
       }
       back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="peekhead">
         <div class="peekhead"><h2 id="peekhead">${esc(r ? r.room_name : '')}${ctx.round() ? ' · Round ' + ctx.round() : ''}</h2>
-          <button class="linkbtn" data-peekclose aria-label="Close">&times;</button></div>${html}</div>`;
+          <button class="icon" data-peekclose ${named('Close')}>${ICON.close}</button></div>${html}</div>`;
     }
   }
   function removeAll() {

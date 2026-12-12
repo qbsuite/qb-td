@@ -83,7 +83,10 @@
 .bzfab { position: fixed; right: 16px; bottom: 16px; z-index: 900; padding: 12px 20px; border-radius: 999px; border: 0; background: var(--bz); color: var(--bz-fg); font: inherit; font-weight: 700; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .2); }
 .bzsheet { position: fixed; inset: 0; z-index: 1000; padding: 56px 16px 24px; background: var(--bg); overflow: auto; }
 .bzsheet[hidden] { display: none; }
-.bzclose { position: absolute; top: 10px; right: 14px; border: 0; background: none; color: var(--fg); font-size: 30px; line-height: 1; cursor: pointer; }
+.bzclose { position: absolute; top: 10px; right: 14px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: var(--fg); cursor: pointer; }
+.bzclose:hover { background: var(--hover-bg); }
+.bzclose svg { width: 22px; height: 22px; }
 
 /* ---------- the page-wide buzz signal (reader) ---------- */
 .bzsignal { position: fixed; inset: 0; z-index: 1000000; pointer-events: none; opacity: 0; }

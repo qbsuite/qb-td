@@ -17,6 +17,12 @@ Release Notes for 12/12/2026
 - Follow in MODAQ opens the game read-only, following a moderator. Switch to Editing to fix a mark live.
 - A room with nothing scheduled shows its live score.
 
+[ PUBLIC PAGE ]
+- A live score in All rounds no longer wraps under its dot.
+
+[ UI ]
+- The close button on scoresheets and the buzzer is a centred X.
+
 Release Notes for 12/11/2026
 
 [ PUBLIC PAGE ]

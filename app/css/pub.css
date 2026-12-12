@@ -16,7 +16,9 @@
   display: flex; justify-content: space-between; gap: 8px;
   padding: 1px 6px; margin: 1px -6px; border-radius: 6px;
 }
-.gl .s { font-variant-numeric: tabular-nums; }
+/* a score never wraps: a live one's dot would otherwise leave its points
+   on a line of their own in a narrow All rounds column */
+.gl .s { font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
 .gl.won { color: var(--fg); font-weight: 600; }
 .gl.lost { color: var(--muted); }
 .gl.ph { color: var(--muted); font-style: italic; }
@@ -315,7 +317,7 @@ details.qd .qdmeta.track { line-height: 20px; }
 .livesheet .modal { width: max-content; max-width: calc(100% - 32px); max-height: calc(100% - 48px); overflow: auto; box-sizing: border-box; }
 .livesheet .lshead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .livesheet .lshead h2 { margin: 0; font-size: 17px; text-transform: none; letter-spacing: normal; color: var(--fg); }
-.livesheet .lshead .linkbtn { font-size: 22px; line-height: 1; padding: 2px 6px; }
+.livesheet .lshead .icon { color: var(--fg); }
 a.livescore { text-decoration: none; }
 a.livescore:hover, a.livescore:focus-visible { text-decoration: underline; }
 /* the live sheet has two columns a team, not one a player: it can be

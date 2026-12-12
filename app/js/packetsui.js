@@ -14,6 +14,7 @@ import { readPacket, partMarker } from './buzzview.js';
 import { sanitizeHtml } from '../engine/buzz.js';
 import { parseDocxQuestions } from '../engine/docxq.js';
 import { busy } from './busy.js';
+import { ICON as APP_ICON } from './icons.js';
 
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
 
@@ -37,7 +38,7 @@ const ICON = {
   preview: svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>'),
   download: svg('<path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11"/>'),
   upload: svg('<path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M2.5 13.5h11"/>'),
-  close: svg('<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>'),
+  close: APP_ICON.close,
   undo: svg('<path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6h7a4 4 0 0 1 0 8H7"/>'),
 };
 export const PK_ICONS = ICON;
