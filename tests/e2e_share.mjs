@@ -161,8 +161,8 @@ try {
   await B.js(`document.querySelector('#savedgames [data-cont]').click(), true`); await mod(B);
   await until(async () => (await A.peers()) && (await B.peers()), 'peers', 8000).catch(() => {});
   await until(async () => (await A.peers()).includes('Anonymous') && (await B.peers()).includes('Anonymous'), 'names', 4000).catch(() => {});
-  ok('both see one other editor, by its made-up name, on Q1: "Anonymous <Animal> · Q1"', /^Anonymous [A-Z][a-z]+ · Q1$/.test(await A.peers()) && /^Anonymous [A-Z][a-z]+ · Q1$/.test(await B.peers())
-    && (await A.peers()) !== (await B.peers()), [await A.peers(), await B.peers()]);
+  ok('both see one other editor, by its made-up name, on Q1: "Anonymous <Animal> · Q1"', /^Anonymous [A-Z][a-z]+ · Q1$/.test(await A.peers()) && /^Anonymous [A-Z][a-z]+ · Q1$/.test(await B.peers()),
+    [await A.peers(), await B.peers()]); // (two browsers share an animal 1 time in 84; their colours still differ)
 
   // A selects word 7 (the buzz menu opens on it); B marks it while it is selected
   await A.mouse(`#modaq span[data-index="7"]`);

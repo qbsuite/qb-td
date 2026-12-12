@@ -350,6 +350,33 @@ test('a page alone, left right after a change: the change reaches the room, and 
   a2.leave(); b.leave();
 });
 
+test('a read-only page (the TD watching) sends no rows, through joins, moves and leaving', async () => {
+  const rm = room();
+  const key = await shareKey('s', 'game1');
+  const a = await page(rm, key, start);
+  await until(() => rm.saved.size >= 4, 'the first page saved');
+  const sent = [];
+  const td = { rows: new Map(), peers: [], q: 1 };
+  td.sock = rm.connect((m) => td.share.frame(m));
+  const send = td.sock.send;
+  td.sock.send = (m) => { sent.push(m.t); return send(m); };
+  td.share = shareGame({ gid: 'game1', key, page: 'tdpage1', readOnly: () => true, send: (m) => td.sock.send(m), read: () => new Map(td.rows),
+    apply: (list) => { for (const x of list) td.rows.set(x.k, x.text); }, here: () => ({ q: td.q, w: -1 }), onPeers: (l) => { td.peers = l; } });
+  td.share.live();
+  await until(() => td.rows.size === 4, 'the TD has the game');
+  a.set('c0', '{"a":1}');
+  await until(() => td.rows.get('c0') === '{"a":1}', 'and follows a change');
+  const b = await page(rm, key, new Map()); // someone joins: the editors keep; the TD doesn't
+  await until(() => b.rows.size === 4, 'b joined');
+  td.rows.set('c1', '{"td":"local"}'); td.share.check(); td.q = 3; td.share.moved(); // a local change and a move
+  await sleep(100);
+  td.share.leave();
+  await sleep(50);
+  assert.deepEqual(sent.filter((t) => t === 'g.put' || t === 'g.keep'), [], 'no put or keep');
+  assert.ok(!b.rows.get('c1').includes('td'), 'nothing of its own reached the game');
+  a.leave(); b.leave(); td.share.stop(); td.sock.close();
+});
+
 test('a room that forgot its memory (slept) gets the rows back when a page joins', async () => {
   const rm = room();
   const key = await shareKey('s', 'game1');

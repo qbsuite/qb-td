@@ -520,6 +520,7 @@ export class BuzzRoom {
 //                                who: [{d, v}] the devices on it now, a browser once; sc: its live score, else as last saved);
 //                                sent again to a page that asked, whenever it changes
 //                    {t:'g.no', g}   g is another room's game
+//                    {t:'g.full', n}   put n refused: the game would be too big
 // A put lives in memory; a keep writes the game's row (and its packet's,
 // when that changed), so a page saves when it moves on to another
 // question, when it is hidden, and at most every 60 s. Rows written are
@@ -831,6 +832,12 @@ export class LiveRoom {
   setRow(doc, k, r) { if (k === 'pk') doc.pk = r; else doc.rows[k] = r; }
   getRow(doc, k) { return k === 'pk' ? doc.pk : doc.rows[k]; }
   docSize(doc) { let n = 0; for (const r of Object.values(doc.rows)) n += r.v.length; return n; }
+  // the game's size (rows but the packet's) were these rows put in
+  sizeWith(doc, rows) {
+    let n = this.docSize(doc);
+    for (const r of rows) { if (r.k === 'pk') continue; const had = doc.rows[r.k]; n += r.v.length - (had ? had.v.length : 0); }
+    return n;
+  }
   async roomIndex(room) {
     if (!this.index.has(room)) { this.index.set(room, (await this.ctx.storage.get('r:' + room)) || {}); this.meter('read', 1); }
     return this.index.get(room);
@@ -888,15 +895,16 @@ export class LiveRoom {
     let doc = await this.doc(a.g);
     if (doc && doc.room !== a.room) return;
     if (!doc) { doc = { room: a.room, rows: {}, pk: null, saved: {} }; this.docs.set(a.g, doc); }
+    const ins = m.rows.map((raw) => this.rowOf(raw, false)).filter(Boolean);
+    // a put that would take the game past its size is refused whole, before
+    // anything of it is kept, and the page told which (so it stops waiting)
+    if (this.sizeWith(doc, ins) > GAME_DOC_MAX) { this.send(ws, { t: 'g.full', n: m.n }); return; }
     const rows = [];
-    for (const raw of m.rows) {
-      const r = this.rowOf(raw, false);
-      if (!r) continue;
+    for (const r of ins) {
       const row = { s: this.stamp(), v: r.v };
       this.setRow(doc, r.k, row);
       rows.push({ k: r.k, ...row });
     }
-    if (this.docSize(doc) > GAME_DOC_MAX) { this.send(ws, { t: 'g.full' }); return; }
     this.send(ws, { t: 'g.ok', n: m.n, rows: rows.map(({ k, s }) => ({ k, s })) });
     if (rows.length) this.toGame(a.g, { t: 'g.rows', rows }, ws);
     if (m.keep === true) await this.save(a.g, doc);
@@ -910,16 +918,10 @@ export class LiveRoom {
     let doc = await this.doc(a.g);
     if (doc && doc.room !== a.room) return;
     if (!doc) { doc = { room: a.room, rows: {}, pk: null, saved: {} }; this.docs.set(a.g, doc); }
+    const ins = m.rows.map((raw) => this.rowOf(raw, true)).filter((r) => { if (!r) return false; const had = this.getRow(doc, r.k); return !had || had.s < r.s; });
+    if (this.sizeWith(doc, ins) > GAME_DOC_MAX) return;
     const back = [];
-    for (const raw of m.rows) {
-      const r = this.rowOf(raw, true);
-      if (!r) continue;
-      const had = this.getRow(doc, r.k);
-      if (had && had.s >= r.s) continue;
-      this.setRow(doc, r.k, { s: r.s, v: r.v });
-      back.push(r);
-    }
-    if (this.docSize(doc) > GAME_DOC_MAX) return;
+    for (const r of ins) { this.setRow(doc, r.k, { s: r.s, v: r.v }); back.push(r); }
     if (back.length) this.toGame(a.g, { t: 'g.rows', rows: back }, ws);
     await this.save(a.g, doc);
   }
@@ -1014,11 +1016,12 @@ export class LiveRoom {
 }
 
 const GAME_ID = /^[a-z0-9]{4,24}$/;
-const GAME_KEY = /^(m|pk|gm|c\d{1,3})$/;
+const GAME_KEY = /^(m|pk|gm|c\d{1,2})$/; // a game has about 25 questions; 100 rows at most
 const GAME_MSG_MAX = 1200000;     // a frame: the packet's row, with room to spare
 const PACKET_ROW_MAX = 1100000;
-const GAME_ROW_MAX = 64 * 1024;   // any other row
-const GAME_DOC_MAX = 512 * 1024;  // all of a game's rows but the packet's
+const GAME_ROW_MAX = 16 * 1024;   // any other row (a question's is a few KB)
+const GAME_DOC_MAX = 1700 * 1024; // all of a game's rows but the packet's: more than 103 full rows, so never reached
+                                  // by rows of the right names; within the 2 MB a stored value may be
 const ROOM_GAMES_MAX = 100;
 const EDITOR_QUIET_MS = 20000;    // pages send a heartbeat every 5 s
 const DEVICE_MAX = 200;           // a sealed device name

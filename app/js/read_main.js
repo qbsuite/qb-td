@@ -681,6 +681,8 @@ function startWatching(app) {
   // page of the game and stops following (the page doesn't move under the
   // TD's clicks); read-only again, it follows the same moderator again
   const mode = (edit) => {
+    // (back to read-only: what the TD changed is kept first, as read-only keeps nothing)
+    if (!edit && !watching && share) share.keep();
     watching = !edit;
     following = !edit;
     $('modero').setAttribute('aria-pressed', String(!edit));

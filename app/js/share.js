@@ -203,7 +203,8 @@ export function shareGame({ gid, key, send, read, apply, here, seen = {}, save =
   };
 
   const keep = () => {
-    if (!joined) return;
+    // (read-only sends nothing: the editors keep the game)
+    if (!joined || readOnly()) return;
     check(true);
     heldSince = held.size ? Date.now() : 0; // (any still sealing go next time)
     if (!unkept.size) return;
@@ -257,6 +258,15 @@ export function shareGame({ gid, key, send, read, apply, here, seen = {}, save =
         }
         saveSoon();
         if (keepSoon && !pending.size) { keepSoon = false; keep(); }
+      });
+    } else if (m.t === 'g.full') {
+      // the room refused a put (the game too big): its rows aren't waited on,
+      // so the others' changes to them still come in
+      queue(async () => {
+        const sent = inflight.get(m.n);
+        if (!sent) return;
+        inflight.delete(m.n);
+        for (const { k } of sent.out) { const left = (pending.get(k) || 1) - 1; if (left > 0) pending.set(k, left); else pending.delete(k); base.delete(k); }
       });
     } else if (m.t === 'g.rows') {
       queue(() => takeRows(m.rows || [], false));
