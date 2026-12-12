@@ -252,6 +252,7 @@ test('the same row changed on both at once: the room\'s later one is what both e
   const rm = room();
   const key = await shareKey('s', 'game1');
   const a = await page(rm, key, start);
+  await until(() => rm.saved.size >= 4, 'the first page saved');
   const b = await page(rm, key, new Map(start));
   await until(() => a.peers.length && b.peers.length, 'joined');
   for (let i = 0; i < 20; i++) {
@@ -270,6 +271,7 @@ test('a page that dropped: its changes meanwhile go up on rejoining, and it gets
   const rm = room();
   const key = await shareKey('s', 'game1');
   const a = await page(rm, key, start);
+  await until(() => rm.saved.size >= 4, 'the first page saved');
   const b = await page(rm, key, new Map(start));
   await until(() => a.peers.length && b.peers.length, 'joined');
   b.drop();
@@ -288,6 +290,7 @@ test('a reload: what changed on this device since it last matched the room goes 
   const key = await shareKey('s', 'game1');
   const saved = {};
   const a = await page(rm, key, start, { saved });
+  await until(() => rm.saved.size >= 4, 'the first page saved');
   const b = await page(rm, key, new Map(start));
   await until(() => a.peers.length && b.peers.length, 'joined');
   a.set('c0', '{"a":1}');
@@ -351,6 +354,7 @@ test('a room that forgot its memory (slept) gets the rows back when a page joins
   const rm = room();
   const key = await shareKey('s', 'game1');
   const a = await page(rm, key, start);
+  await until(() => rm.saved.size >= 4, 'the first page saved');
   const b = await page(rm, key, new Map(start));
   await until(() => a.peers.length && b.peers.length, 'joined');
   a.set('c0', '{"a":1}'); // put live, not kept
@@ -367,6 +371,7 @@ test('a page keeps only its own rows: two pages write no more than one would', a
     const rm = room();
     const key = await shareKey('s', 'game1');
     const ps = [await page(rm, key, start)];
+    await until(() => rm.saved.size >= 4, 'the first page saved');
     if (pages > 1) { ps.push(await page(rm, key, new Map(start))); await until(() => ps[1].peers.length, 'joined'); }
     await sleep(20);
     const w0 = rm.writes;
