@@ -1,173 +1,171 @@
 Release Notes for 12/13/2026
 
 [ BUZZER ]
-- A player can be in a room from up to 3 tabs or devices at once, and any of them can buzz.
-- The room lists them once, with how many: "Elena (3)". Pressing the count shows each device and its own ping.
-- Moderators can take out one device with its ×, or all of a player's with the × beside their name.
-- A device that went quiet no longer counts once the player joins from another.
-- Joining from another device no longer waits for the moderator to let it in.
-- On the moderator's card, a × shows in the ping's place on hover, so names have more room.
+- Players can join from up to 3 tabs or devices.
+- The room lists them once with a count: "Elena (3)".
+- Moderators can remove one device, or all of a player's.
+- A quiet device stops counting once the player joins from another.
+- Joining from another device no longer needs approval.
+- Moderator card: the remove × replaces the ping on hover.
 
 Release Notes for 12/12/2026
 
 [ READER ]
-- Real-time collaboration: several laptops can edit one game at once. Marks, bonuses, subs and added questions show up on all of them.
-- Who else is on the game shows at the top, each with a made-up name, a colour and the question they're on.
-- Pressing someone's name goes to their question. Their selected word is underlined in their colour.
-- A game link opened on a laptop that doesn't have the game loads it from the room.
-- A short first look shows moderators how it works.
-- A live score only comes from a laptop whose copy of the game is up to date, so the score no longer jumps back.
-- Two laptops marking the same question keep both marks. Crediting it to different teams keeps one whole buzz and bonus, never a mix.
-- A laptop that reloads, sleeps or loses Wi-Fi catches up with the others, and marks it made meanwhile go through.
-- Going back to fix an earlier question keeps the live scoresheet whole.
-- Undo after Replace no longer leaves an empty question on the other laptops.
-- A laptop picking up a game opens where the game had got.
+- Real-time collaboration: several laptops can edit one game.
+- Collaborators show at the top with a name, color and question.
+- Pressing a name goes to their question.
+- A game link opened on a new laptop loads the game from the room.
+- Added a short first look for moderators.
+- Fixed the live score jumping back.
+- Two laptops marking one question keep both marks.
+- A laptop that reloads, sleeps or loses Wi-Fi catches up.
+- Fixed going back to an earlier question breaking the live scoresheet.
+- Fixed Undo after Replace leaving an empty question.
+- A laptop picking up a game opens where it got to.
 
 [ ROOM PAGE ]
-- Games on other laptops are listed under "Another laptop", with who has each open and Continue.
-- Each saved game shows whether it was exported, alike on every laptop, and when it last changed.
-- The list updates by itself as people join, leave, mark and upload.
-- While another laptop has a round's game open, the room page offers only that game.
+- Games on other laptops are listed under "Another laptop", with Continue.
+- Saved games show whether they were exported and when they changed.
+- The list updates live.
+- While another laptop has a game open, only that game is offered.
 
 [ LIVE HUB ]
-- Pressing a room's live game opens its scoresheet by player and who is in the game.
-- Follow in MODAQ opens the game read-only, following a moderator. Switch to Editing to fix a mark live.
+- A room's live game opens its scoresheet by player.
+- Follow in MODAQ opens the game read-only. Switch to Editing to fix a mark.
 - A room with nothing scheduled shows its live score.
 - Following a game read-only doesn't count as being in it.
 
 [ PUBLIC PAGE ]
-- A live score in All rounds no longer wraps under its dot.
-- A finished game keeps its final score while its result is on the way, instead of showing none.
-- Pressing a game that hasn't started shows both teams' rosters.
-- Scoresheets have a Rosters view beside the sheet.
-- A tiebreaker's scoresheet is headed "Tiebreaker 1", not "Round 901".
-- Following a team, a game's row opens its scoresheet, or both rosters before it starts.
-- Following a team, a playoff opponent not known yet is in grey italics, as in the rounds.
-- In All rounds, a game's two lines light up together, with the arrow centred between them.
-- In All rounds, games in a phase with fewer rooms, like the finals, are the same size as the rest.
-- The Buzzer button no longer sits on top of an open scoresheet.
-- A game uploaded partway shows its final score once it ends, not the earlier result.
-- A finished game no longer comes back as live when another laptop on it marks something.
+- Fixed a live score in All rounds wrapping under its dot.
+- A finished game keeps its final score while its result is on the way.
+- A game that hasn't started shows both rosters.
+- Scoresheets have a Rosters view.
+- A tiebreaker's scoresheet is headed "Tiebreaker 1".
+- Following a team, a game's row opens its scoresheet.
+- Following a team, an unknown playoff opponent shows in gray italics.
+- All rounds: a game's two lines light up together.
+- All rounds: finals games match the rest in size.
+- Fixed the Buzzer button covering an open scoresheet.
+- Fixed a finished game coming back as live.
 - A team renamed mid-game keeps its live score.
 
 [ UI ]
-- The close button on scoresheets and the buzzer is a centred X.
+- The close button on scoresheets and the buzzer is a centered X.
 
 [ MISC ]
 - Live rooms and buzzer rooms no longer close before the tournament does.
-- A laptop back online rejoins at once instead of waiting up to 30 s.
+- Fixed a reconnecting laptop waiting up to 30 s to rejoin.
 
 [ BUZZER ]
-- The buzz order shows how long after the first buzz each later one came (+0.230 s), instead of ping.
-- Buzzes after the first are listed in the order of those times.
-- Moderators can take a player out of the room with the × beside their name. The player can join again.
-- The player's buzzer names players in full, and its Room tab shows each player's ping.
-- The Schedule tab says "This room" when your next game is in the room you're in.
-- The moderator's card names players by first name in a room with no packets uploaded too.
+- The buzz order shows time after the first buzz (+0.230 s) instead of ping.
+- Moderators can remove a player. The player can join again.
+- The player's buzzer shows full names and each player's ping.
+- The Schedule tab says "This room" for your current room.
+- The moderator's card shows first names in rooms with no packets.
 
 Release Notes for 12/11/2026
 
 [ PUBLIC PAGE ]
-- The browser's Back and Forward buttons move between tabs, stats pages and the links followed in them.
-- Reloading the page keeps its tab, stats page and scroll.
+- Back and Forward move between tabs and stats pages.
+- Reloading keeps the tab, stats page and scroll.
 
 [ STATS ]
-- With the New layout, a score on the Schedule opens its box score while only the prelims are played.
+- With the New layout, a Schedule score opens its box score during prelims.
 
 [ BUZZER ]
-- A dashed ring around the buzzer shows when its window isn't active, so Space won't buzz.
-- Space buzzes after picking a setting, as it does anywhere else on the page.
-- The tournament page opened in another tab no longer disconnects the buzzer. A press there moves the buzzer to that tab.
-- A player's name can't be taken from another device while they're in the room. The other device waits to be let in.
-- Go to room on the Schedule tab, or another room picked at the top, opens the Room tab with the buzzer in view.
+- A dashed ring shows when the buzzer's window isn't active.
+- Space buzzes after picking a setting.
+- Fixed the tournament page in another tab disconnecting the buzzer.
+- A player's name can't be taken from another device while they're in the room.
+- Go to room opens the Room tab with the buzzer in view.
 
 [ READER ]
-- Buzzer card: a player waiting on another device is listed, with Let in and Deny.
+- Buzzer card: a waiting player is listed, with Let in and Deny.
 
 [ MISC ]
-- Browsers and password managers no longer offer to save the buzzer, buzzpoints or scoresheet password.
+- Password managers no longer offer to save the buzzer password.
 
 Release Notes for 12/8/2026
 
 [ ROOM PAGE ]
-- Each round lists its saved games: this laptop's, and the room's upload. Each has its own Continue.
-- A game can be continued from its upload on another laptop. Finished games continue too, to correct them.
-- Each line says how far the game got and whether it was exported.
-- Start a new game brings back the teams and Start. Back returns to the saved games.
+- Each round lists its saved games, each with Continue.
+- Games continue from an upload on another laptop, finished ones too.
+- Each game shows how far it got and whether it was exported.
+- Start a new game brings back the teams and Start.
 - Round buttons mark a game in (✓) or played partway (a ring).
 
 [ BUZZER ]
-- The player sheet shows the running score of the player's room, with the cycle it is on. Settings: Score Show/Hide.
-- Tutorials' Example Tournament has a Buzzer to try, with Simulate other buzzes.
-- Colors: Custom, with a color for Buzz, Buzzed and Locked.
-- Team and player names up to 120 characters work in buzzer rooms and live scores.
-- New Scoresheet tab: the room's game question by question, under the buzzer, while it is read. Tap the score to open it.
-- Settings: Scoresheet picks how buzzes show: names beside or under points, initials, player columns (initials or slanted names), or teams only.
-- The Scoresheet scrolls on its own and stays on the newest question; each tab keeps its place.
-- The scoresheet popup over the buzzer is gone.
+- The player sheet shows the room's running score. Settings: Score Show/Hide.
+- Tutorials' Example Tournament has a Buzzer to try.
+- Colors: Custom.
+- Names up to 120 characters work in buzzer rooms and live scores.
+- Added the Scoresheet tab: the room's game question by question.
+- Settings: Scoresheet picks how buzzes show.
+- Removed the scoresheet popup over the buzzer.
 
 [ STATS ]
-- Scoresheet initials for near-identical names are numbered (EP1, EP2) instead of running long.
+- Scoresheet initials for similar names are numbered (EP1, EP2).
 
 [ LIVE HUB ]
-- Rooms with no game in the open round show their running score from the round before.
+- Rooms with no game in the open round show the previous round's score.
 
 [ PUBLIC PAGE ]
-- A game uploaded partway keeps its live score until the finished game comes in.
+- A game uploaded partway keeps its live score until it finishes.
 
 Release Notes for 12/7/2026
 
 [ SETS ]
-- The home page makes a tournament or a set from one switch. A set needs only a name.
-- A set page has Packets, Sites, Stats and Settings tabs.
-- Set editors pick settings for their sites: TD picks, On or Off. Locked settings show on the site's hub.
+- The home page makes a tournament or a set from one switch.
+- Set pages have Packets, Sites, Stats and Settings tabs.
+- Set editors pick settings for their sites: TD picks, On or Off.
 - Set editors fill in MODAQ settings for their sites.
 - Sites play the set's packets. Only set editors upload packets and fixes.
-- Uploading a fix warns when one of its questions is still in another packet.
-- Changes shows the whole set as a grid, with each upload as a set version.
+- Uploading a fix warns when a question is still in another packet.
+- Changes shows the whole set as a grid.
 - A site can get a new link, or be deleted before it starts.
 - Set links last two years.
 
 [ BUZZPOINTS ]
-- A set's question that changed between versions has a v1 · v2 switch.
+- Changed set questions have a v1 · v2 switch.
 
 [ HUB ]
-- Placed packets have a menu (▾ or right-click): Split into first half, Split into second half, Whole packet, Swap halves and Remove.
-- Placed packets drag between rounds and tiebreakers, and back to the staged files.
-- Add a tiebreaker packet shows once there is a schedule. It no longer fails without one.
-- Undo after moving a packet works.
-- Two quick changes to a packet's halves no longer lose one.
+- Placed packets have a menu to split them, swap halves or remove them.
+- Placed packets drag between rounds and tiebreakers.
+- Add a tiebreaker packet shows once there is a schedule.
+- Fixed Undo after moving a packet.
+- Fixed two quick changes to a packet's halves losing one.
 
 [ MISC ]
-- The operator's Discord alerts are one list of tournaments, posted again when one is created, started or finished.
+- Discord alerts are one list of tournaments.
 
 Release Notes for 12/6/2026
 
 [ HUB ]
-- Added a feedback form, linked at the bottom of the home page and of each tournament's hub.
-- qb-td in the top left of a tournament's hub leads to the home page.
+- Added a feedback form.
+- qb-td at the top left of the hub leads to the home page.
 
 [ ARCHIVE ]
-- qb-td before the tournament's name leads to the home page, and the feedback form is linked at the bottom.
-- Archived tournaments no longer show the Buzzer button.
+- qb-td before the tournament's name leads to the home page.
+- Added the feedback form.
+- Removed the Buzzer button from archived tournaments.
 
 Release Notes for 12/5/2026
 
 [ LIVE HUB ]
-- Deciders: a tiebreaker game's checkbox now reads Use stats, since it follows the tie order rather than one stat.
+- Deciders: a tiebreaker game's checkbox reads Use stats.
 
 Release Notes for 12/4/2026
 
 [ LIVE HUB ]
-- Running scores show while rooms are still reading the previous round, labeled with that round.
-- The hub no longer saves the schedule again when a refill moves no team.
+- Running scores show during the previous round, labeled with it.
+- Fixed the hub re-saving the schedule when a refill moves no team.
 
 [ PUBLIC PAGE ]
-- A page left open shows new results and schedule changes without a reload.
-- The Scoresheets switch is now Detailed scoresheets.
+- An open page shows new results without a reload.
+- Renamed the Scoresheets switch to Detailed scoresheets.
 
 [ HUB ]
-- Scoresheets under Player page is now Detailed scoresheets.
+- Renamed Scoresheets under Player page to Detailed scoresheets.
 
 [ TUTORIALS ]
 - New tournament director video.
@@ -176,7 +174,7 @@ Release Notes for 11/25/2026
 
 [ ARCHIVE ]
 - Added LANCELOT II.
-- Archived tournaments with password-protected buzzpoints have a Buzzpoints tab that opens them on the live page.
+- Archived tournaments with password-protected buzzpoints have a Buzzpoints tab.
 
 Release Notes for 11/24/2026
 
@@ -186,9 +184,9 @@ Release Notes for 11/24/2026
 
 [ HUB ]
 - Past tournaments can be searched by name, host, set or site.
-- New Tutorials page with the tutorial videos. The demo tournament moved there from About.
-- The home page links each tutorial video under the create form.
-- Every page has Home, About, Tutorials and Changelog at the top, Changelog included.
+- Added the Tutorials page. The demo tournament moved there.
+- The home page links the tutorial videos.
+- All pages have Home, About, Tutorials and Changelog at the top.
 
 Release Notes for 11/23/2026
 
@@ -198,52 +196,53 @@ Release Notes for 11/23/2026
 Release Notes for 11/22/2026
 
 [ SETUP ]
-- Schedule: ties for a place are broken in an order you set, shown between phases.
-- Tie order: Tiebreaker game (if exists), PPG, Head-to-head, PPB, You pick. Drag a step or use its arrows.
-- Schedule: Finals can be ranked by playoff games, playoff games plus the prelim games between them, or all games.
-- Schedule: game and team actions open where you click. Problems show as a count; click it for the list and Show.
-- Schedule: Add a round, phase or room are under +. Fill playoff slots and the Brackets view are gone; playoff slots fill on their own.
+- Schedule: ties for a place are broken in a set order.
+- Tie order: Tiebreaker game (if exists), PPG, Head-to-head, PPB, You pick.
+- Schedule: Finals can be ranked by playoff games, playoff plus prelim games, or all games.
+- Schedule: actions open where you click. Problems show as a count.
+- Schedule: Add a round, phase or room are under +.
 - Schedule: Full screen has zoom.
-- Packets: tiebreaker packets can follow the last playoff round too, for Finals ties.
-- Packets: any round can be played on the first or second half of its packet.
+- Removed Fill playoff slots and the Brackets view. Playoff slots fill on their own.
+- Packets: tiebreaker packets can follow the last playoff round.
+- Packets: a round can use the first or second half of its packet.
 - Player page: Break ties in standings by is replaced by the tie order.
 
 [ LIVE HUB ]
-- Ties: each tie for a place shows how it was broken, newest first. Confirm hides one.
-- Ties: when the order reaches You pick, pick who takes each place, one at a time.
-- Ties wait for tiebreaker games once a tiebreaker packet is uploaded, Finals ties included.
-- Playoff and Finals slots fill again when the tie order, a pick, the ranking or a tiebreaker game changes them.
-- A slot stops changing once a game in it is in. Slots you placed yourself stay.
-- Deciders: Upload the game file adds a tiebreaker game from the hub.
-- Updates as soon as a room starts, uploads or lodges a protest, or another tab makes a change.
-- A game being played shows its running score and the question it is on.
+- Ties show how each was broken. Confirm hides one.
+- At You pick, the TD picks who takes each place.
+- Ties wait for tiebreaker games once a tiebreaker packet is uploaded.
+- Playoff and Finals slots refill when the tie order or a pick changes.
+- A slot stops changing once a game in it is in.
+- Deciders: Upload the game file adds a tiebreaker game.
+- Updates when a room starts, uploads or lodges a protest.
+- A game being played shows its running score and question.
 
 [ READER ]
-- View and Font settings carry over to the next game on the same device.
-- Sends the score to the public page and the hub as each tossup and bonus part is marked.
-- On the last question, a reminder to press Export… when the game is over; leaving a game not exported asks first.
-- A finished game that is changed says so until it is exported again.
+- View and Font settings carry over to the next game.
+- The score goes to the public page and hub as each part is marked.
+- The last question reminds moderators to press Export…. Leaving an unexported game asks first.
+- A changed finished game says so until it is exported again.
 
 [ PUBLIC PAGE ]
-- qb-td before the tournament's name leads to the home page. The question set page has it too.
-- On a phone, a long tournament name no longer squeezes the round and Refresh beside it.
-- Updates by itself: new games and stats appear without Refresh.
-- A game being played shows its running score and a bar for how far in it is.
-- Tap a game for its scoresheet by team: tossups, bonuses and score, question by question, filling in while it is played.
-- A finished game's scoresheet links to its box score; an arrow marks the games that open.
+- qb-td before the tournament's name leads to the home page.
+- Fixed a long tournament name squeezing Refresh on phones.
+- New games and stats appear without Refresh.
+- A game being played shows its running score and progress.
+- Tap a game for its scoresheet by team, filling in as it is played.
+- A finished game's scoresheet links to its box score.
 
 [ STATS ]
-- Tiebreaker games are listed as their own games and count in no record or stat. Their questions count in category stats and buzzpoints.
-- Standings list tiebreaker games under the bracket they decided and rank its teams by them.
+- Tiebreaker games count in no record or stat. Their questions still count in category stats and buzzpoints.
+- Standings list tiebreaker games under the bracket they decided.
 
 [ MISC ]
-- The home page lists a tournament as live until its links close, 72 hours after Start, up from 48.
+- Tournaments show as live until their links close, 72 hours after Start (was 48).
 
 Release Notes for 11/20/2026
 
 [ PUBLIC PAGE ]
-- Buzzer is green to buzz, red once you have buzzed and grey when locked out, as on buzzin.live.
-- Buzzer settings: Colors picks Green, red, grey, Orange, green, yellow (the old look) or Blue, orange, grey.
+- Buzzer is green to buzz, red once buzzed and gray when locked out.
+- Buzzer settings: Colors has Green, red, grey, Orange, green, yellow and Blue, orange, grey.
 
 Release Notes for 11/19/2026
 
@@ -253,40 +252,40 @@ Release Notes for 11/19/2026
 Release Notes for 11/18/2026
 
 [ PUBLIC PAGE ]
-- Buzzer has two recorded sounds, Anderson (g) and Anderson (r), from a buzzer set's green and red lights.
-- Buzzer settings have a Volume slider.
-- Buzzer settings: Button picks the buzz button's shape, Flat, Raised or Dome.
+- Buzzer has two recorded sounds, Anderson (g) and Anderson (r).
+- Buzzer settings: added Volume.
+- Buzzer settings: Button picks Flat, Raised or Dome.
 
 [ READER ]
-- Buzzer card plays a sound for each team of the game, Anderson (g) for the first and Anderson (r) for the second.
-- Buzzer card: a speaker button opens each team's sound and the volume.
-- After Replace tossup or Replace bonus, the replacement shows the number of the question it replaced.
+- Buzzer card plays Anderson (g) for the first team and Anderson (r) for the second.
+- Buzzer card: a speaker button opens each team's sound and volume.
+- Replace tossup and Replace bonus show the replaced question's number.
 
 [ CATEGORIES ]
-- Replacement and tiebreaker questions count in category stats, under their own category.
+- Replacement and tiebreaker questions count in category stats.
 
 Release Notes for 11/17/2026
 
 [ SETUP ]
-- Rooms: an Online Buzzer column replaces the Online tournament switch, with a box in its heading for all rooms.
-- Rooms: Region picks where a tournament's buzzer rooms run.
+- Rooms: an Online Buzzer column replaces the Online tournament switch.
+- Rooms: Region picks where buzzer rooms run.
 
 [ PUBLIC PAGE ]
-- Buzzer: joining says what to do, and finds your name with the player search.
+- Buzzer: joining finds your name with the player search.
 - Buzz order shows each buzzer's ping.
-- Buzzer shows Reconnecting, in red, when its connection is down; a press tries again at once.
-- Buzzer settings: a click and Space each buzz on Press or Release; Space starts on Press.
-- Buzzer lists teams two to a row when a room has more than two.
+- Buzzer shows a red Reconnecting when its connection is down.
+- Buzzer settings: click and Space buzz on Press or Release.
+- Buzzer lists teams two to a row in rooms with more than two.
 
 [ READER ]
 - Buzzer card shows each player's ping.
-- A long team name no longer squeezes "4 starting" or the drag handle beside it.
-- Buzzer card shows a red bar with Reconnect when its connection is down.
-- Buzzer card lists teams two to a row when a room has more than two.
-- Start screen no longer warns of another round when two teams meet twice in one room.
+- Fixed a long team name squeezing "4 starting".
+- Buzzer card shows a red Reconnect bar when its connection is down.
+- Buzzer card lists teams two to a row in rooms with more than two.
+- Fixed the Start screen warning of another round when two teams meet twice.
 
 [ MISC ]
-- Buzzer pages that cannot reconnect wait longer between tries, up to 15 seconds.
+- Buzzer pages wait longer between reconnect tries, up to 15 seconds.
 
 Release Notes for 11/16/2026
 
@@ -294,111 +293,111 @@ Release Notes for 11/16/2026
 - Buzzer rooms for online tournaments, in private testing.
 
 [ PUBLIC PAGE ]
-- Buzzer asks a player to pick again when the roster no longer has their team or name.
-- Buzzer shows a press as Buzzed at once, and locks for everyone else on the first word of a buzz.
-- Buzzer has a choice of sounds, with a preview, and of press animations.
-- Buzzer sheet has Room, Schedule and Settings tabs, with each team in the room as a column.
+- Buzzer asks a player to pick again when the roster changes.
+- Buzzer shows a press as Buzzed at once and locks for others.
+- Buzzer has a choice of sounds and press animations.
+- Buzzer sheet has Room, Schedule and Settings tabs.
 - Buzzer buzzes on release unless a player picks Press.
-- Long team, player and room names stay inside the buzzer sheet.
+- Long names stay inside the buzzer sheet.
 
 [ READER ]
-- With a buzzer, a buzz puts a box around the question being read.
-- The buzz signal is the box around the question only; the frame around the page is gone.
+- With a buzzer, a buzz puts a box around the question.
+- Removed the frame around the page as a buzz signal.
 - Buzzer card has a choice of sounds.
-- Buzzer card resizes from any corner, C clears, and long names are cut to one line.
-- Starters: a long team name no longer puts the two teams' players out of line, and long matchups are set smaller.
+- Buzzer card resizes from any corner, and C clears.
+- Fixed a long team name misaligning the starters.
 
 [ SETUP ]
-- Rooms: Online tournament gives every room a buzzer, or tick Buzzer on single rooms; players join from the public page with the buzzer password.
+- Rooms: Online tournament gives all rooms a buzzer, or tick Buzzer on single rooms.
 
 Release Notes for 11/15/2026
 
 [ LIVE HUB ]
-- Release packet asks first while rooms haven't started the current round, and names them, so a double click can't skip a round.
-- Removed Compute stats: each download reads the games it needs, and another download right after reads nothing again.
-- Show stats opens a compact table under the grid: standings and individuals side by side, with PPG and the tournament's own point columns.
-- A download that leaves games out names each one and why, with a link to open it.
+- Release packet asks first while rooms haven't started the round.
+- Removed Compute stats. Downloads read the games they need.
+- Show stats opens a compact table under the grid.
+- A download that leaves games out names each one and why.
 
 [ EXPORTS ]
-- A double or triple round robin goes to YellowFruit and the HTML report as one stage played 2x or 3x, as YellowFruit sets it up.
-- A single round robin's report is headed by its stage's name, not "All Games".
+- A double or triple round robin exports to YellowFruit as one stage played 2x or 3x.
+- A single round robin's report is headed by its stage's name.
 
 [ PERFORMANCE ]
-- The Scoreboard with scoresheets on opens several times faster in both layouts.
-- Going back to Classic stats from another tab keeps the report already drawn.
+- The Scoreboard with scoresheets on opens several times faster.
+- Going back to Classic stats keeps the report already drawn.
 
 [ PUBLIC PAGE ]
-- Classic stats no longer leave a blank space below a page after a longer one.
+- Fixed a blank space below Classic stats pages.
 
 [ READER ]
-- A room that hasn't played an earlier round of its schedule says so above the teams, with a link to that round.
-- Starting a round with another round's teams, or with an earlier round unplayed, asks first and offers to go to that round.
+- A room that hasn't played an earlier round says so above the teams.
+- Starting a round with another round's teams asks first.
 
 Release Notes for 11/12/2026
 
 [ ARCHIVE ]
 - Added Terrapin Open @ Stanford.
-- The Stanford and USC Terrapin Opens are listed together under the 2026 Terrapin Open set.
-- An archived tournament's stat report downloads in one click from the bar at the top.
+- The Stanford and USC Terrapin Opens are under the 2026 Terrapin Open set.
+- An archived stat report downloads in one click.
 
 Release Notes for 11/11/2026
 
 [ HUB ]
-- A tournament listed as closed on your device still opens, so a reopened one shows up again.
+- Fixed tournaments listed as closed on your device not opening.
 
 Release Notes for 11/10/2026
 
 [ MISC ]
-- A finished tournament's links can be reopened for a few more days on request.
+- A finished tournament's links can be reopened on request.
 
 Release Notes for 11/3/2026
 
 [ ARCHIVE ]
 - Added 2026 Penn Bowl @ Queen's.
-- A set's name in the list opens one stats page for all of its sites.
-- An archive issue can name the set and site; for a question set's mirror they come filled in.
+- A set's name opens one stats page for all its sites.
+- Archive issues can name the set and site.
 
 [ PUBLIC PAGE ]
-- Click a number column's header to sort Standings, Individuals, Rounds and the category tables; an arrow marks the sorted column.
+- Number column headers sort Standings, Individuals, Rounds and category tables.
 
 [ SETS ]
-- Set stats use the player page's views: Team Stats (teams ranked by PP20TUH, no standings), Individuals, Teams, Players and Packets.
-- Sites are turned on and off with checkboxes in the sites table.
+- Set stats use the player page's views: Team Stats, Individuals, Teams, Players and Packets.
+- Sites are turned on and off with checkboxes.
 - Team Stats, Individuals and Categories show Totals or Per game.
-- Team Stats has SOS and A-value columns, with the ticked sites as the field.
-- A-value now follows ACF's formula term by term (tossup points, tossups converted and PPB), counting overtime tossups heard.
+- Team Stats has SOS and A-value columns.
+- A-value follows ACF's formula, counting overtime tossups heard.
 
 Release Notes for 11/2/2026
 
 [ LIVE HUB ]
-- "Advance to round N" is now "Release packet N", under a "Moderator packets" heading. With pools, each pool's Advance is now Release.
-- A row of round numbers under it shows which packets moderators can open.
-- Auto-advance has a "?" that explains when it releases the next packet.
+- "Advance to round N" is now "Release packet N", under "Moderator packets".
+- A row of round numbers shows which packets moderators can open.
+- Auto-advance has a "?" explaining when it releases the next packet.
 
 [ ARCHIVE ]
 - Added 2026 KS Tournament.
 
 [ PUBLIC PAGE ]
-- A game a room uploaded twice no longer shows as "just in" forever when the first upload was cut off partway.
+- Fixed a twice-uploaded game showing as "just in" forever.
 
 Release Notes for 11/1/2026
 
 [ PERFORMANCE ]
-- A .docx packet is sent to the packet parser once, when it is uploaded, rather than each time it is opened.
+- A .docx packet is parsed once, at upload.
 
 [ SCHEDULE ]
 - "The same pools again" is now "Repeat previous phases".
 
 [ MISC ]
-- Uploaded game files are deleted a week after links close. The public page keeps every game.
+- Uploaded game files are deleted a week after links close.
 
 Release Notes for 10/31/2026
 
 [ CATEGORIES ]
-- By Player lists players under their teams, with a search box to find a name.
+- By Player lists players under their teams, with a search box.
 
 [ BUZZPOINTS ]
-- By Player now uses the same list, in place of the team menu and player chips.
+- By Player uses the same list.
 
 Release Notes for 10/30/2026
 
@@ -408,15 +407,15 @@ Release Notes for 10/30/2026
 Release Notes for 10/29/2026
 
 [ HUB ]
-- Links stay open 72 hours after Start, up from 48, so stats can be fixed the next day.
+- Links stay open 72 hours after Start (was 48).
 
 Release Notes for 10/28/2026
 
 [ ARCHIVE ]
 - Added 2026 Penn Bowl at Stanford and SoCal Penn Bowl.
 - Archived tournaments that kept their password no longer show scoresheets.
-- Past tournaments from one set share one sidebar entry, its sites listed under it.
-- Removed the all-tournaments page; the sidebar lists them.
+- Past tournaments from one set share a sidebar entry.
+- Removed the all-tournaments page.
 
 Release Notes for 10/26/2026
 
@@ -425,24 +424,23 @@ Release Notes for 10/26/2026
 - New admin link moved to the ⋯ menu.
 
 [ SETUP ]
-- Copy, open and remove are now symbols.
+- Copy, open, remove, Undo and Redo are now symbols.
 - Copy all moved under the reader links.
-- Undo and Redo are now symbols.
 - Player page off hides its link.
 
 [ PERFORMANCE ]
-- Compute stats, the QBJ bundle and Rebuild read games in batches instead of one request per game.
+- Compute stats, the QBJ bundle and Rebuild read games in batches.
 
 Release Notes for 10/25/2026
 
 [ BUZZPOINTS ]
 - Buzzpoints and scoresheets ask for the password once per device.
-- A wrong password right after a right one is now refused.
+- Fixed a wrong password being accepted right after a right one.
 
 [ SCHEDULE ]
-- Change format… is now Regenerate…, which can redo one phase.
+- "Change format…" is now "Regenerate…", which can redo one phase.
 - Formats use hdwhite's names.
-- Regenerated playoffs fill in again.
+- Fixed regenerated playoffs not filling.
 
 [ PUBLIC PAGE ]
 - Stats links land mid-screen.
@@ -454,359 +452,340 @@ Release Notes for 10/25/2026
 Release Notes for 10/24/2026
 
 [ CATEGORIES ]
-- Packets uploaded as .docx now get category stats from their category tags.
+- Packets uploaded as .docx get category stats from their tags.
 
 Release Notes for 10/23/2026
 
 [ MISC ]
-- qb-td's own test runs no longer show up in the home page's list of running tournaments.
+- qb-td's own test runs no longer show as running tournaments.
 
 Release Notes for 10/21/2026
 
 [ SECURITY ]
-- Team, stage and bracket names with special characters now show as text in the stat report, so they can no longer run as code.
-- The Classic stat report on the public page runs in a sandboxed frame.
-- Room Test links no longer contain the admin link's secret. Test links made before this update stop working, so please copy them again.
-- On qbsuite.github.io, pages always use the qb-td server, even when a shared link names another one.
+- Team, stage and bracket names with special characters show as text in the stat report.
+- The Classic stat report runs in a sandboxed frame.
+- Room Test links no longer contain the admin secret. Copy earlier ones again.
+- qbsuite.github.io pages always use the qb-td server.
 
 [ HUB ]
-- The Save this link box is shorter, with Copy link beside the link and an OK button.
-- The public page is now the player page: the Player page step, Copy player link and Open player page.
-- Settings and protest rulings saved in two hub tabs no longer undo each other. The change made in each tab is kept.
-- If another tab saved the schedule or the roster after this tab loaded it, saving asks first. Cancel keeps your edits here, unsaved.
+- Shortened the Save this link box.
+- The public page is now the player page.
+- Fixed settings and protest rulings in two hub tabs undoing each other.
+- Saving a schedule or roster changed in another tab asks first.
 
 [ SETUP ]
-- The roster editor is now a compact sheet. Paste cells into it from Google Sheets, Excel or Numbers, and drag a seed number to move a team.
-- After Start, the Rooms step counts down to when room links stop working.
-- After Start, saved names change with the ✎ Rename button, so their games follow the new name.
-- The Rooms note now points to the Bye Room link for unofficial scrims, since nothing played there is saved.
-- An uploaded roster now renames a team only when its players match. A new team in a withdrawn team's row starts with no games.
-- The roster Download leaves out the former names qb-td keeps to follow renames.
-- Replacing the packet of a round that already has games now asks first.
-- A packet zip with no .json or .docx files says so and no longer leaves the Packets section stuck, on the hub and on set pages.
-- If the Powers in Game format can't be read, a message says how to write them, and nothing is saved.
-- Clearing a room's name puts its saved name back in the field at once.
-- The tiebreaker upload notice uses the singular for one tossup or one bonus.
+- The roster editor is a compact sheet. Paste from Google Sheets, and drag a seed to move a team.
+- After Start, Rooms counts down to when room links stop working.
+- After Start, names change with the ✎ Rename button, and their games follow.
+- The Rooms note points to the Bye Room link for unofficial scrims.
+- An uploaded roster renames a team only when its players match.
+- The roster Download leaves out former names.
+- Replacing the packet of a round that has games asks first.
+- A packet zip with no .json or .docx files says so.
+- Unreadable Powers in Game format shows a message and saves nothing.
+- Clearing a room's name restores its saved name.
+- The tiebreaker upload notice uses the singular for one question.
 
 [ LIVE HUB ]
-- Fix buzzes is now Fix stats, with a Lineups tab to change starters and add or remove substitutions.
-- A game's panel floats over the uploads grid, shows only the upload that counts, and keeps older ones under Show previous uploads.
-- Download sits beside Fix stats and offers the qbj, the game file, or both in one zip.
-- Playoff and Finals slots fill on their own after a team is renamed, also in a hub tab opened before the rename.
-- The Finished rounds only option counts the games of renamed teams.
-- A rename saved in another tab reaches the hub on its next refresh.
-- When a game cannot be read, its playoff slots wait and the hub tries again, instead of filling from incomplete standings.
-- A game added under a different round than its file names now counts in the round it is filed under, as the hub shows it.
-- Add a game fills in Round from the match file, and notes when the round picked differs from the one the file names.
-- Playoff slots, auto-fill and the Finals rank teams the way the public page does, without overtime in points per 20.
-- Compute stats leaves overtime out of TUH, points per 20 and PPB, and sorts teams by winning percentage, as the public page does.
-- Teams tied on both winning percentage and points per 20 now fill playoff and Finals slots in the order the public page lists them, instead of always by name.
-- When tied teams also had the same points per 20, the Playoffs and Finals notes say which order they kept, and a waiting tie's button says so too.
-- Edit in MODAQ keeps the question numbers of replaced and added questions, so a corrected game matches the original.
-- The Live tab of a tournament with no rooms yet opens without an error, and Start tournament works there.
+- "Fix buzzes" is now "Fix stats", with a Lineups tab.
+- A game's panel floats over the uploads grid. Older uploads are under Show previous uploads.
+- Download offers the qbj, the game file, or both in one zip.
+- Playoff and Finals slots fill after a team is renamed.
+- The Finished rounds only option counts renamed teams' games.
+- Fixed renames from another tab not reaching the hub.
+- Playoff slots wait when a game can't be read.
+- A game added under a different round counts in the round it is filed under.
+- Add a game fills in Round from the match file.
+- Playoff slots, auto-fill and the Finals rank teams as the public page does, without overtime.
+- Compute stats leaves overtime out of TUH, points per 20 and PPB.
+- Teams tied on winning percentage and points per 20 fill slots in the public page's order.
+- Playoffs and Finals notes say which order tied teams kept.
+- Edit in MODAQ keeps the numbers of replaced and added questions.
+- Fixed the Live tab erroring for a tournament with no rooms.
 
 [ SCHEDULE ]
-- When the same pools play again, such as a double round robin or Copy this phase, playoff and Finals slots are seeded on all of their games.
-- Renaming a room renames its line on the saved schedule, also when the room was matched by name.
-- Fill playoff slots says when tied teams, also from different pools, have the same points per 20, so filling keeps them in pool order.
+- Playoff and Finals slots are seeded on all games when the same pools play again.
+- Renaming a room renames its line on the saved schedule.
+- Fill playoff slots notes tied points per 20 and keeps pool order.
 
 [ PUBLIC PAGE ]
-- After a TD's Rebuild, a room move or a room rename, the public page shows the corrected games without waiting for new ones.
-- With crossover playoffs after Copy this phase, the tournament shows as finished once no more finals are needed, and stays open while one is.
+- The public page shows corrected games after a Rebuild, room move or room rename.
+- Fixed crossover playoffs after Copy this phase not showing as finished.
 
 [ BUZZPOINTS ]
-- Buzz marks land on the right word when a question uses an encoded space (&nbsp;) or other HTML entities, as in MODAQ.
+- Fixed buzz marks landing on the wrong word with &nbsp; and other HTML entities.
 - A tiebreaker's name in Replacements shows as text.
 
 [ EXPORTS ]
-- The QBJ bundle holds one set of files per game, the same games the standings count.
-- Scoresheets tag painting questions as VFA and classical music questions as AFA, as ACF splits fine arts.
+- The QBJ bundle holds one set of files per game.
+- Scoresheets tag painting questions as VFA and classical music questions as AFA.
 
 [ SETS ]
-- The set page no longer waits on a mirror's Bye Room before showing a round as finished.
-- Packet uploads and removals work for sets with many mirrors.
-- Turning off mirror buzzpoints is no longer undone by adding or removing a packet or changing the format afterward.
-- The parse review says when MODAQ will not load a packet, for example a bonus with no point values.
-- A question ledger or category map that can't be read is left as it is, and the editor says so, instead of being overwritten.
-- Renaming a room updates the room name shown with buzzes on set pages.
-- Locking mirror buzzpoints on a set now reaches the mirrors' public pages, which hide their Buzzpoints tab.
+- Fixed the set page waiting on a mirror's Bye Room.
+- Fixed packet uploads and removals for sets with many mirrors.
+- Fixed turning off mirror buzzpoints being undone.
+- The parse review says when MODAQ won't load a packet.
+- An unreadable question ledger or category map is left as it is.
+- Room renames update the room name shown with buzzes.
+- Locking mirror buzzpoints reaches the mirrors' public pages.
 
 [ ARCHIVE ]
-- Archived stat reports use each tournament's own tossup count and show standings by stage, matching the archived page.
-- Added ACF Fall @ UIUC and SF Fall 2026 to the archive.
-- An archived tournament whose TD released its questions keeps its buzzpoints and scoresheets.
+- Archived stat reports use each tournament's tossup count and show standings by stage.
+- Added ACF Fall @ UIUC and SF Fall 2026.
+- Archived tournaments keep buzzpoints and scoresheets when the TD released the questions.
 
 [ PERFORMANCE ]
 - Game downloads and public page updates use less server time.
-- The reader page loads a room link with one request rather than four.
-- The Live Hub fetches the tiebreaker pool only when it has changed.
+- The reader page loads a room link with one request.
+- The Live Hub fetches the tiebreaker pool only when it changed.
 
 [ MISC ]
-- When the server fails, pages say "Something went wrong on the server. Please try again." instead of reporting a network error.
+- Server failures show "Something went wrong on the server. Please try again."
 
 Release Notes for 10/18/2026
 
 [ HUB ]
-- Packet names stay as uploaded: a "+" or a long name is no longer changed, and downloads keep the exact name.
-- Fixed "Edit in MODAQ" not opening the game after today's download change.
-- Packets drag between rounds: dropping one on another swaps them, on an empty round moves it, with Undo.
-- Preview a packet as pages, each tossup followed by its bonus.
+- Packet names stay as uploaded.
+- Fixed "Edit in MODAQ" not opening the game.
+- Packets can be dragged between rounds.
+- Preview a packet as pages.
 - Packet rows use symbols: preview, download, replace.
 
 [ LIVE HUB ]
-- On the schedule's last round, the Advance button is grayed out, and a note says it is the last round. Set round still works.
-- Added "Fix buzzes" on an upload: swap two teammates' buzzes, or change who got a single buzz. The fix saves as a new upload.
-- Protests list a renamed team under its new name, and rulings made before the rename stay with them.
+- Advance is grayed out on the last round.
+- Added Fix buzzes for swapping who got a buzz.
+- Protests list a renamed team under its new name.
 
 [ PUBLIC PAGE ]
-- Scoresheets and buzzpoints can go without a password once the question set is clear: "Disable password" under Public page, with a warning.
-- All rounds keeps each team name on one line: a long name is shortened, and hovering or tapping it shows the full name.
-- A played game's score on the schedule opens its box score in Stats (New or Classic, as last picked), with a link back to the schedule.
-- Winners on the schedule are shown in bold, without the green box.
+- Added Disable password for scoresheets and buzzpoints.
+- All rounds keeps each team name on one line.
+- A played game's score opens its box score in Stats.
+- Winners on the schedule are bold.
 
 [ SETS ]
-- Set-wide stats and buzzpoints use each mirror's roster renames, so a renamed team or player is one line.
+- Set-wide stats and buzzpoints use mirror roster renames.
 
 [ SECURITY ]
-- Buzzpoints without a password are rate-limited per visitor, like password attempts, and the key they use is locked with a Worker secret.
+- Buzzpoints without a password are rate-limited per visitor.
 
 [ BUZZPOINTS ]
-- Added By Player (a player's buzzes) and By Team (a team's buzzes and bonuses), with the team picked from a dropdown.
-- Bonus parts show their marker as the packet writes it ([10h], [10e], [10m]), with how many rooms got each part at the right of its answer.
-- Each question shows its packet metadata line (author and category) under the answer.
+- Added By Player and By Team.
+- Bonus parts show their marker ([10h], [10e], [10m]) and rooms that got them.
+- Each question shows its packet metadata under the answer.
 - Shorter message on Replacements before the tournament closes.
-- Buzzes land on the word the reader clicked: italics and pronunciation guides no longer shift them, and a buzz after the question shows at its end.
-- Pronunciation guides are faded, as in MODAQ, and a buzz marks only the word before its guide.
+- Fixed italics and pronunciation guides shifting buzzes.
+- Pronunciation guides are faded, as in MODAQ.
 
 [ EXPORTS ]
-- A game's qbj and MODAQ game file download exactly as MODAQ's own Backup to JSON writes them, under MODAQ's file names. The QBJ bundle holds the same files.
-- Games uploaded before today get MODAQ's own files too, rebuilt from each game with MODAQ's code.
-- Those files and the QBJ bundle use the roster's current team and player names, as the stats do.
-- A set editor's download of a mirror's games has the same MODAQ files, under that mirror's current names.
-- The roster in the QBJ bundle and the roster download leave out qb-td's record of former names, so the file is standard.
+- Game downloads match MODAQ's Backup to JSON.
+- Earlier games get MODAQ's files too.
+- Exports use the roster's current names.
+- The QBJ bundle and roster download leave out former names.
 
 [ PERFORMANCE ]
-- The Live Hub fetches games for playoff slots in one or two requests rather than one per game, so it loads faster after the prelims.
-- Compute stats only fetches games it hasn't read yet when pressed again.
+- Faster Live Hub loads after the prelims.
+- Compute stats only fetches games it hasn't read.
 
 Release Notes for 10/17/2026
 
 [ LIVE HUB ]
-- Move files: an upload can be moved to another round. The game's own round, its public copy and its stats move with it.
-- Stats can use some stages only, or the finished rounds only. Compute and every download follow the choice.
-- The uploads grid keeps its checkmark when a room uploads a game more than once, with a small count beside it.
-- A game uploaded before its last regulation question shows a pie of how far it got, and "on question 3 of 20" in Live now.
-- Orange marks need a look: a missing game, a file that can't be read, uploads that disagree, or a game in progress.
-- The uploads key under the grid is shorter.
+- Added Move files: an upload can move to another round.
+- Stats can use some stages only, or the finished rounds only.
+- The uploads grid shows a count when a room uploads a game more than once.
+- Partial uploads show how far the game got.
+- Orange marks need a look.
+- Shortened the uploads key.
+- A game uploaded under a team's old name is listed under its new name.
+- Added forfeits.
+- Fixed a room still playing an earlier round showing as missing.
 
 [ READER ]
-- Uploading a game shows "Uploading the game. Please wait." until it lands, and extra clicks don't send it again.
-- An upload that stalls gives up after 45 seconds and asks the moderator to check the connection and upload again.
-- An upload says how far the game got: the furthest question reached. Games begun before this update say nothing, as before.
+- Uploading a game shows "Uploading the game. Please wait."
+- A stalled upload gives up after 45 seconds.
+- An upload says the furthest question reached.
+- Added Replace tossup and Replace bonus.
+- Replacements work on earlier questions. Later questions keep their results.
+- A replaced tossup keeps its bonus.
+- Replacing a dead tossup asks first.
+- A question can be replaced again.
+- A replacement can be undone by deleting its event.
+- Throwing out a tossup removes its negs.
 
 [ SCHEDULE ]
-- Seeding "By hand": pick each team's prelim pool, and drag teams to set their seeds within a pool. Teams start where the snake put them.
+- Seeding "By hand": pick each team's prelim pool and drag seeds.
 
 [ PUBLIC PAGE ]
-- The schedule's filter chips cover the playoff brackets too ("1st–6th place", "Finals"), not just the prelim pools.
-- Standings in the New layout go by stage, as Classic's do: each playoff bracket gets its own table and grid, then the prelim pools.
-- The grid view of the standings no longer has a line explaining the grid.
-- The New layout's stats can show one stage at a time: Prelims, Playoffs, or Combined, the whole day with every team in its final place.
-- Once every game is in, the schedule says Finished, drops Now and Live now, and opens on All rounds.
-- A one-game final between teams level going in counts as the whole final: no second game is waited for.
+- Schedule filter chips cover playoff brackets.
+- New layout standings go by stage, as Classic's do.
+- Removed the line explaining the standings grid.
+- The New layout's stats show Prelims, Playoffs, or Combined.
+- The schedule says Finished once all games are in.
+- A one-game final between teams level going in counts as the whole final.
 
 [ BUZZPOINTS ]
-- A round's buzzpoints and scoresheets wait while a game in it was uploaded unfinished.
+- A round waits while a game in it was uploaded unfinished.
 
 [ PERFORMANCE ]
 - The public page's file host redeploys only when the tournament directory changes.
 
-[ LIVE HUB ]
-- A game uploaded under a team's old name, after a rename, is listed under its new name in Live now and the uploads.
-- Record a forfeit: pick the room, round and the team that forfeited. It counts as a win and a loss, with no stats, as YellowFruit counts one.
-
-[ READER ]
-- A replaced tossup keeps its question's bonus: if the replacement is answered, the same bonus is read again. Later questions are unchanged.
-- Replacing a tossup on an earlier question nobody answered holds a blank bonus, for whichever bonus the TD gives.
-- That case asks first: a dead tossup may be better thrown out, or left, with a new question added at the end of the game.
-- A replacement can be undone: delete its "Replaced tossup" or "Replaced bonus" event. The question comes back as it was. Latest first.
-
 [ STATS ]
-- The hub's Compute stats lists a forfeit as "X defeats Y by forfeit" instead of a 0–0 game.
-- Forfeits show as "X defeats Y by forfeit" on the scoreboard, as W and FF on the schedule and pool grid, and in both YellowFruit files.
-
-[ READER ]
-- Replace tossup and Replace bonus work on earlier questions too. Later questions keep their results.
-- A tossup replaced on an earlier question holds a bonus, read only if the replacement is answered.
-- A question can be replaced again, and a tossup and then its bonus. A replacement's throw-outs can't be undone by mistake.
-
-[ STATS ]
-- Once playoffs or finals are played, Classic stats and the HTML report go stage by stage, as YellowFruit does.
-- Standings show each stage's pools, where teams advanced to, and every team's whole day; games show their stage and carryover.
-- Classic stats and the HTML report show the prelims under the stage's name, with a table for each pool, as YellowFruit does.
+- Forfeits show as "X defeats Y by forfeit" and as W and FF on the schedule.
+- Once playoffs or finals are played, Classic stats and the HTML report go stage by stage.
+- Standings show each stage's pools and where teams advanced to.
+- Prelims show under the stage's name, with a table per pool.
 - Players tied on points per tossup heard are listed in YellowFruit's order.
+- Stats, exports and the public page show renamed teams under their new names.
+- New layout: pool grids line up.
+- New layout: UG and DII tags line up at the right of the name column.
 
 [ HUB ]
 - "Edit in reader" is now "Edit in MODAQ".
 
-[ READER ]
-- Actions has Replace tossup and Replace bonus. The question being read is thrown out, and the one you pick is read in its place.
-- The replacement comes from the TD's questions or from one question of a packet file.
-- Throwing out a tossup also removes its negs, so a neg on the replacement counts.
-
 [ EXPORTS ]
-- A YellowFruit file of later stages only (the playoffs, say) ranks its players in YellowFruit, as qb-td's report does.
-- The HTML report can be downloaded as six separate files as well as a zip.
-
-[ LIVE HUB ]
-- A room still playing a round after the tournament moves on shows as started (○) in the uploads grid, not as missing.
+- A YellowFruit file of later stages only ranks its players as qb-td's report does.
+- The HTML report downloads as six separate files as well as a zip.
 
 [ SETUP ]
-- Typing over a team's or player's saved name in the roster editor renames them, and says so with an Undo.
-- A renamed team's or player's games already played count under the new name.
-- "Add as a new player instead" keeps the player who was there and adds the typed name as someone new.
-- The roster keeps earlier names, shown as "Formerly". A name another team gave up can't be reused.
-- Renames from an uploaded roster file are kept the same way.
-
-[ STATS ]
-- Stats, exports, the stat report and the public page show renamed teams and players under their new names.
-- New layout: the pools' grids line up with one another, whatever the length of the team names.
-- New layout: UG and DII tags line up at the right of the name column.
+- Typing over a saved name in the roster editor renames it, with Undo.
+- A renamed team's or player's earlier games count under the new name.
+- Added "Add as a new player instead".
+- The roster keeps earlier names, shown as "Formerly".
+- Renames from an uploaded roster are kept.
 
 Release Notes for 10/16/2026
 
 [ EXPORTS ]
-- YellowFruit 4 files carry the schedule's stages: pools, then playoff brackets, then finals, so YellowFruit ranks each bracket.
-- A bracket carries its pool-mates' prelim games unless it plays them again; elimination brackets carry none.
-- A round robin, or a schedule YellowFruit couldn't follow, still exports as one stage, as before.
+- YellowFruit 4 files carry the schedule's stages.
+- Brackets carry their pool-mates' prelim games.
+- Round robins export as one stage.
 
 [ STATS ]
-- Scoresheet categories read packets' short names too ("European", "Visual", "Other Science: Computer").
-- Scoresheets: each game's tossups in order, with who buzzed, bonus parts, categories, substitutions and the running score.
-- Scoresheets sit beside a game's tables on the Scoreboard, in Classic and New, once all games in its round finish.
-- A Scoresheets switch on the stats page unlocks them with the stats password, then shows or hides them.
-- Compute stats counts a game uploaded twice as one game in its total.
+- Scoresheet categories read packets' short names.
+- Scoresheets show each game's tossups, bonuses, substitutions and running score.
+- Scoresheets sit beside a game's tables on the Scoreboard.
+- A Scoresheets switch on the stats page unlocks them with the stats password.
+- Compute stats counts a game uploaded twice as one.
 
 [ HUB ]
-- The password field stays open, with what was typed, when the hub refreshes.
-- Public page has a Category stats setting, on by default, that shows or hides the Categories tab.
-- Password-protected stats: one password for scoresheets and buzzpoints. Both stay off until a password is set.
-- The (i) next to Scoresheets shows an example scoresheet.
+- The password field keeps what was typed when the hub refreshes.
+- Added a Category stats setting, on by default.
+- Password-protected stats: one password for scoresheets and buzzpoints.
+- The (i) next to Scoresheets shows an example.
 
 [ PUBLIC PAGE ]
 - A new stats password locks viewers out on their next refresh.
 - Refresh keeps the Classic report on the page you were reading.
 
 [ SCHEDULE ]
-- A smaller bracket plays its games in the first playoff rounds and finishes early, instead of sitting out a round in the middle.
-- Finals has a Final menu: the advantaged final if needed, a one game final if needed, or a one game final that is always played.
-- Brackets are named for the places they decide (1st–6th place, 7th–12th place) instead of 1st–2nd, 3rd–4th and so on.
+- A smaller bracket plays in the first playoff rounds and finishes early.
+- Finals has a Final menu: advantaged final, one game final, or an always-played one game final.
+- Brackets are named for the places they decide (1st–6th place, 7th–12th place).
 - Brackets can be renamed in the schedule editor.
-- Finals slots fill themselves once the bracket they come from finishes: by record, then points per 20, carried-over games counted.
-- A tie for a Finals place is noted on the Live Hub; with a Tiebreakers phase it waits for the TD, as playoff ties do.
+- Finals slots fill once their bracket finishes.
+- A tie for a Finals place is noted on the Live Hub.
 
 [ SETUP ]
-- Tournaments get a Bye Room, shown below the rooms, to read packets to teams on a bye or anyone else. Several readers can share its link.
+- Added a Bye Room to read packets to teams on a bye.
 
 [ READER ]
-- The Bye Room reads any round already played or the round being played, and saves nothing.
-- The Bye Room fills in the round's teams on a bye, and lists them when there are more than two.
+- The Bye Room reads any round already played or being played, and saves nothing.
+- The Bye Room fills in the round's teams on a bye.
 
 [ PERFORMANCE ]
-- The hub loads faster: the roster, schedule and tiebreakers are fetched together.
-- Compute stats, exports and playoff filling read six game files at a time, about four times faster on a full day.
+- The hub loads faster.
+- Compute stats, exports and playoff filling read games about four times faster.
 
 [ MISC ]
-- Discord alerts link to the public page at its full address, with /qb-td/app.
+- Discord alerts link to the public page's full address.
 
 Release Notes for 10/15/2026
 
 [ LIVE HUB ]
-- Playoff slots fill themselves once a pool's prelim games are all in. Ties for a spot go by points per 20 tossups heard.
-- A Playoffs line under the round lists ties points per 20 decided, and any prelim game the schedule doesn't have, with Fill anyway.
-- Auto-advance with brackets now reads "Brackets will advance to the next round once each room has started the current round."
-- Live now lists brackets left to right, row by row, so a third pool sits under the first.
+- Playoff slots fill once a pool's prelim games are all in.
+- A Playoffs line lists ties and missing prelim games, with Fill anyway.
+- Auto-advance with brackets waits for each room to start the round.
+- Live now lists brackets row by row.
 
 [ SETUP ]
-- Rooms has Copy all: each room's name and reader link, one a line, to paste in a message.
+- Rooms has Copy all.
 - The Rooms note says test rooms can also be used for unofficial scrims.
 
 [ SCHEDULE ]
-- New format picker. Format lists hdwhite's schedule formats for your team count, written like "8/8/7 → 6/6/6/5, crossover · 11 rounds".
-- Picking a format fills in its phases, and all of them stay editable. Changing the structure turns Format to Custom.
-- Custom works for any number of teams. Set any number of pools, for example "2 pools of 7/6", and add more phases.
-- Playoff pools fill by finish, best places first. A Crossover box keeps teams from the same pool from playing again.
-- When only some teams of a place go up, they are compared by winning percentage, then points per 20 tossups heard.
-- Copy this phase plays the same pools again, for example a fifth round robin.
-- Playoffs can also be single or double elimination.
+- New format picker with hdwhite's schedule formats.
+- Picking a format fills in its phases. Changing the structure turns Format to Custom.
+- Custom works for any number of teams and pools.
+- Playoff pools fill by finish. A Crossover box keeps pool-mates apart.
+- Teams from a partly advancing place are compared by winning percentage, then points per 20.
+- Copy this phase plays the same pools again.
+- Playoffs can be single or double elimination.
 - Generate no longer keeps rounds free for tiebreaker games.
-- Enable finals sequence if needed: no final if the leader clears by two games, an advantaged final if up by one, else one game.
-- Rooms can be shared by all pools. The shared rooms take games from each pool in turn and get their own lane in the editor.
-- Rooms now come from the Rooms step. The editor no longer has Add room, Rooms or Compact.
-- Add phase in the editor adds a finals phase after the last one. Games played only if needed are marked "If needed".
-- Fill playoff slots from standings now fills pools past D, and places compared across pools.
+- Enable finals sequence if needed.
+- Rooms can be shared by all pools.
+- Rooms come from the Rooms step. Removed Add room, Rooms and Compact from the editor.
+- Add phase adds a finals phase. Games played only if needed are marked "If needed".
+- Fill playoff slots from standings fills pools past D.
 
 Release Notes for 10/14/2026
 
 [ SCHEDULE ]
-- Every pool and playoff bracket now keeps its own block of rooms.
-- "Rooms within each pool" picks how teams move inside that block: keep their room, shuffle, or rotate. This applies to playoffs too.
-- A short last playoff bracket no longer replays pool-mates. Their prelim game carries over, as in the other brackets.
-- Some bracket formats are a round shorter as a result. For example, 23 teams in pools of 8/8/7 now play 11 rounds instead of 12.
-- Fill playoff slots from standings first lists any prelim game with no game file, and any uploaded game that is not on the schedule.
-- It also lists tied records that decide which bracket a team goes to, with the points per 20 tossups heard that breaks the tie.
-- Fill anyway or Cancel. With nothing to list, it fills right away as before.
+- Each pool and playoff bracket keeps its own block of rooms.
+- "Rooms within each pool" picks keep, shuffle or rotate, for playoffs too.
+- A short last playoff bracket no longer replays pool-mates.
+- Some bracket formats are a round shorter: 23 teams in pools of 8/8/7 play 11 rounds, not 12.
+- Fill playoff slots from standings lists missing prelim games and unscheduled uploads.
+- It also lists tied records that decide a bracket.
+- Fill anyway or Cancel.
 
 Release Notes for 10/13/2026
 
 [ SETUP ]
 - Added Track Undergrad and Track Division II switches to the roster editor.
-- With a switch on, each player gets a UG or DII box. With both off, the roster is unchanged.
-- Teams are marked for you: DII when every player is DII, otherwise UG when every player is UG or DII.
-- An uploaded roster keeps the UG and Division II marks it carries, and its preview counts them.
+- Each player gets a UG or DII box.
+- Teams are marked automatically.
+- An uploaded roster keeps its UG and Division II marks.
 
 [ STATS ]
-- Classic layout: UG and D2 columns and lines for marked teams and players, as YellowFruit shows them.
-- New layout and the hub's stats: a UG or DII tag beside a marked team or player.
+- Classic layout: UG and D2 columns and lines, as in YellowFruit.
+- New layout and the hub's stats: UG and DII tags.
 
 [ EXPORTS ]
-- The YellowFruit 4 and YellowFruit 3 files and the stat report carry the UG and Division II marks.
+- YellowFruit files and the stat report carry the UG and Division II marks.
 
 [ SCHEDULE ]
-- Trade two teams between pools before prelims start: Trade pools… on a selected team, the pool cards, or a drag in By team.
-- The selected-team panel shows its actions as one line of links, with the team's pool beneath.
-- Checks list their three rules separately, with each problem under the rule it breaks.
+- Added Trade pools… for swapping two teams before prelims start.
+- The selected-team panel shows its actions as one line of links.
+- Checks list their three rules separately.
 
 Release Notes for 10/12/2026
 
 [ SETUP ]
-- Added a Test link beside each room. It opens the room with your packets, roster and settings before Start.
-- Games exported from a test room are not saved, and the test room is marked so it isn't mistaken for a real one.
-- Tiebreaker packets can hold bonuses only, and several tiebreaker files can be uploaded at once.
-- A .docx tiebreaker file that YAPP cannot read is read by a fallback parser instead, with a warning to check it.
-- Added a Remove link beside each tiebreaker question, to take one out of the pool without deleting the pool.
+- Added a Test link beside each room.
+- Games exported from a test room are not saved.
+- Tiebreaker packets can hold bonuses only. Several files can be uploaded at once.
+- A .docx tiebreaker file YAPP can't read uses a fallback parser, with a warning.
+- Added a Remove link beside each tiebreaker question.
 
 [ LIVE HUB ]
-- Auto-advance is switched on for new tournaments. Tournaments that already exist keep their setting.
+- Auto-advance is on for new tournaments.
 
 [ SCHEDULE ]
-- Added playoff brackets of two places from each pool: 3 pools into brackets of 6, or 4 pools into brackets of 8.
-- In these brackets, games between pool-mates carry over from prelims. 22 teams play 6/6/6/4 in 11 rooms.
-- Added a Full screen symbol in the corner of the Schedule heading. Press Esc to leave full screen.
-- In full screen the grid fits itself to the screen, with a Fit button and zoom buttons beside the exit symbol.
-- In full screen the selection panel stays out of the way until you select something.
-- Drag the right edge of a pool's heading, or of Byes, to change the width of its columns. Double-click to reset.
+- Added playoff brackets of two places from each pool: 3 pools into brackets of 6, or 4 into 8.
+- Games between pool-mates carry over from prelims. 22 teams play 6/6/6/4 in 11 rooms.
+- Added Full screen. Esc leaves it.
+- Full screen fits the grid, with Fit and zoom buttons.
+- In full screen the selection panel stays hidden until you select something.
+- Drag a pool heading's edge to resize its columns. Double-click resets.
 
 [ STATS ]
-- New layout: tournaments with pools get a Table or Grid switch. Grid shows who has played whom in every pool.
+- New layout: tournaments with pools get a Table or Grid switch.
 
 [ MISC ]
-- Added credits to the About page for the quizbowl software that qb-td is built on or uses.
+- Added credits to the About page.
 
 Release Notes for 10/11/2026
 
 [ ROOM PAGE ]
-- Removed the room upload page. Rooms send games with "Upload to qb-td"; anything else goes to the TD.
+- Removed the room upload page. Rooms send games with "Upload to qb-td".
 - Old upload-page links open the room page.
 
 [ SETUP ]
@@ -818,25 +797,25 @@ Release Notes for 10/10/2026
 - The site's operator can get a Discord alert when a tournament is created, started or finished.
 
 [ ARCHIVE ]
-- Added 2026 Terrapin Open at USC and 2026 Penn Bowl Play Test; 2026 Quartz is listed by name.
-- The archive list uses the public page's cards, and an archived tournament opens on Stats.
-- Fixed: archived tournaments no longer show "Live now", and the archive list no longer shows empty tabs.
+- Added 2026 Terrapin Open at USC and 2026 Penn Bowl Play Test. 2026 Quartz is listed by name.
+- The archive list uses the public page's cards. Archived tournaments open on Stats.
+- Fixed archived tournaments showing "Live now".
 
 [ UI ]
-- New home page: tournaments running on qb-td now, and past ones, are listed down the right.
+- New home page: running and past tournaments are listed down the right.
 - Your tournaments is a compact list that folds away.
-- The slug is now called the URL name, and is filled in from the tournament's name as you type; you can still change it.
-- A running tournament with its public page off is listed by name only, without a link.
+- The slug is now the URL name, filled in from the tournament's name.
+- A running tournament with its public page off is listed without a link.
 
 [ DEMO ]
-- The demo moved to a new About page, and its banner switches between the TD, moderator and public views.
+- The demo moved to a new About page, with a TD, moderator and public view switch.
 
 Release Notes for 10/5/2026
 
 [ STATS ]
-- The New layout's tables match Classic's columns, order, alignment and fit, without Pct.
-- New layout: the header stays on screen while you scroll, and the row under the pointer is highlighted.
-- New layout on a phone: names stay put while you swipe through the numbers.
+- The New layout's tables match Classic's columns, without Pct.
+- New layout: the header stays on screen, and the row under the pointer is highlighted.
+- New layout on a phone: names stay put while swiping.
 
 [ ROOM PAGE ]
 - Drag players into seating order on the start card, and drag a team's column to swap sides.
@@ -846,54 +825,54 @@ Release Notes for 10/5/2026
 - Beliefs is a category.
 - Questions tagged only "Narratives" or "Practices" count as Beliefs.
 - Religion, Mythology, Beliefs, Philosophy and Social Science are grouped under RMPSS.
-- Beliefs questions tagged Narratives or Practices are listed as Narratives and Practices under RMPSS.
-- A category under RMPSS can split one level further when its packets name a split.
-- Questions whose category tag can't be read are listed under Unknown, with the tag as written.
+- Narratives and Practices are listed under RMPSS.
+- A category under RMPSS can split one level further.
+- Unreadable category tags are listed under Unknown.
 
 Release Notes for 10/4/2026
 
 [ SECURITY ]
-- Wrong buzzpoints passwords past the attempt limit are turned away sooner and cost less to serve.
+- Wrong buzzpoints passwords past the attempt limit cost less to serve.
 
 Release Notes for 10/3/2026
 
 [ STATS ]
-- Back links in both layouts go back as many steps as you clicked, not just one.
-- The New layout has all six Classic pages (Scoreboard, Teams, Players and Rounds too), with the same numbers and links.
-- The New layout's tables are compact: bold headers, striped rows, and only as wide as they need to be.
+- Back links go back as many steps as you clicked.
+- The New layout has all six Classic pages.
+- The New layout's tables are compact.
 - Switching between Classic and New keeps your place.
-- In the Classic layout, the team, player or game you clicked is marked with a bar, with a link back to where you were.
-- Team and player links in the Classic layout go to the team or player you clicked.
+- Classic layout marks the team, player or game you clicked.
+- Team and player links go to the one you clicked.
 
 [ READER ]
-- A replacement bonus can go "Here" after a thrown-out bonus, like a tossup.
+- A replacement bonus can go "Here" after a thrown-out bonus.
 
 [ PUBLIC PAGE ]
-- "Live now" stays on the round being played until a room starts the next one, even when rooms already have it.
+- "Live now" stays on the current round until a room starts the next.
 
 [ LIVE HUB ]
-- Protests show in the Protests drawer as soon as the moderator logs them, marked "Game in progress" until the game is uploaded.
+- Protests show in the Protests drawer once logged, marked "Game in progress".
 
 [ SCHEDULE ]
-- Renaming a team on the roster renames it in the schedule too.
-- Uploaded rosters match renamed teams by their players, so a rename survives a reseed; the preview lists what it found.
-- A team in the schedule that isn't on the roster can be replaced with a roster team or removed, right from Checks.
+- Renaming a team on the roster renames it in the schedule.
+- Uploaded rosters match renamed teams by their players.
+- A team missing from the roster can be replaced or removed from Checks.
 
 Release Notes for 10/2/2026
 
 [ READER ]
-- Add questions can put a tiebreaker "Here", in place of a thrown-out question, or "At the end of the packet".
+- Add questions can put a tiebreaker "Here" or "At the end of the packet".
 
 [ SETUP ]
-- Tiebreaker packets can be uploaded as .docx as well as .json.
+- Tiebreaker packets can be uploaded as .docx.
 
 [ BUZZPOINTS ]
-- Replacement questions are left out of each round and listed under Replacements, which opens once the tournament closes.
+- Replacement questions are listed under Replacements, which opens once the tournament closes.
 
 Release Notes for 10/1/2026
 
 [ DEMO ]
-- The demo page gets the new look and drops its scenario blurb.
+- The demo page gets the new look.
 
 [ SETS ]
 - The set editor link is off the home page for now.
@@ -901,80 +880,80 @@ Release Notes for 10/1/2026
 Release Notes for 9/30/2026
 
 [ PUBLIC PAGE ]
-- Results load from a free static copy, so a busy event no longer uses up the server's daily budget.
-- Round and name changes reach viewers within about a minute, like results.
+- Results load from a free static copy.
+- Round and name changes reach viewers within about a minute.
 
 [ HUB ]
-- Up to date next to Open public page now means viewers can see the change; Delayed if publishing is failing.
+- Open public page shows Up to date, or Delayed if publishing fails.
 
 [ PERFORMANCE ]
-- Publishing public stats uses fewer GitHub API calls, however many files change.
-- With many tournaments live at once, each one's public page keeps up evenly instead of the oldest falling behind.
+- Publishing public stats uses fewer GitHub API calls.
+- Public pages keep up evenly with many tournaments live.
 
 Release Notes for 9/29/2026
 
 [ UI ]
-- New look across the hub, room pages and public page: fewer boxes, softer dark mode.
-- Status messages show briefly at the bottom of the window; errors stay until clicked.
+- New look across the hub, room pages and public page.
+- Status messages show briefly. Errors stay until clicked.
 
 [ HUB ]
-- Next to Open public page: Updating while your latest changes are on their way to viewers (a minute or two), then Up to date.
+- Open public page shows Updating, then Up to date.
 
 [ LIVE HUB ]
-- Round line across the top, with a Live now list: one row per room with its game and status.
-- Uploads is a rooms by rounds grid. Click a cell to see its files, move one to another room, or delete it.
-- A game in the wrong room says which room it was scheduled in, with a one-click move.
+- Round line across the top, with a Live now list.
+- Uploads is a rooms by rounds grid.
+- A game in the wrong room names its scheduled room, with a one-click move.
 - Add a game takes the .qbj and the MODAQ game file together.
 - Auto-advance lists which rooms have started the round.
-- Protests: newest open one in the side column, full list below the uploads.
-- Download menu after Compute: YellowFruit 4, YellowFruit 3, HTML report, QBJ bundle, Rebuild public stats.
-- Pools and playoff brackets now move through rounds on their own: a pool whose rooms have all started moves on without waiting.
-- Playoffs open for every bracket together once each bracket has started its last prelim round.
-- Live now shows a heading per bracket with how many games are in and which brackets are still a round behind.
-- Flags a room that uploaded a game for a round it hasn't reached, or started a round without its last game in.
-- Advance all, or advance a single bracket from the Auto-advance list. Set round puts every bracket on that round.
-- Uploads groups rooms by bracket, with Prelims and Playoffs marked over the rounds.
+- Protests: the newest open one is in the side column.
+- Download menu: YellowFruit 4, YellowFruit 3, HTML report, QBJ bundle, Rebuild public stats.
+- Pools and playoff brackets advance on their own.
+- Playoffs open for all brackets once each has started its last prelim round.
+- Live now shows a heading per bracket.
+- Flags a room that uploaded a game for a round it hasn't reached.
+- Advance all, or advance a single bracket. Set round puts all brackets on that round.
+- Uploads groups rooms by bracket.
 
 [ SETUP ]
-- One step list replaces the checklist and tabs. Order: Rooms, Roster, Schedule, Packets, MODAQ Settings, Public page.
-- Packets shows one row per round with the packet assigned to it, and Upload or Replace per round.
-- The number of rounds comes from the schedule; Add a round for more.
+- One step list replaces the checklist and tabs.
+- Packets shows one row per round, with Upload or Replace.
+- The number of rounds comes from the schedule.
 - A roster file from another tool is saved in a form MODAQ can read.
-- Fixed a just-generated schedule sometimes disappearing after a roster change.
+- Fixed a just-generated schedule disappearing after a roster change.
 - Fixed Save format sometimes saving the previous preset.
 - "Bucket" links are now "Upload page".
-- Add &debug to the hub's URL once to load test rosters from the Roster step; it stays on in that browser until &debug=0.
-- Renaming a room now updates the schedule and the public page too.
+- Add &debug to the hub's URL to load test rosters.
+- Renaming a room updates the schedule and the public page.
 
 [ SCHEDULE ]
-- New schedule editor: rooms grouped by bracket (Pool A, Championship, 1st place...), round numbers and rooms stay in view while scrolling.
-- Drag a team onto another to swap, onto Byes to bench it; drag a game onto another game or an empty room.
-- Click a team or a game for the same moves in a side panel, plus Undo, Redo and Discard.
+- New schedule editor with rooms grouped by bracket.
+- Drag a team onto another to swap, onto Byes to bench it.
+- Click a team or game for a side panel, plus Undo, Redo and Discard.
 - Checks list teams booked twice, teams with no game, half-empty games and repeat pairings.
-- By team and Brackets views; filter the grid to one bracket; Compact rows for big fields.
-- Generate options: random seeding, shuffled round order, rooms kept, blocked, shuffled or rotated, with a reusable seed.
+- By team and Brackets views. Compact rows for big fields.
+- Generate options: random seeding, shuffled round order and room handling, with a reusable seed.
 
 [ READER ]
 - New start screen: round buttons, the scheduled matchup, starter checklists, this room's schedule.
-- With pools or playoff brackets: the header names the room's bracket, and its schedule is split by bracket.
+- With pools or brackets, the header names the room's bracket.
 
 [ ROOM PAGE ]
 - New layout. Drop the .qbj and the MODAQ game file together.
-- Shows the room's round, its bracket and the scheduled game. Packets unlock with the room's own bracket.
+- Shows the room's round, bracket and scheduled game.
 
 [ PUBLIC PAGE ]
-- Schedule has Now (live round and up next) and All rounds, with pool filters.
+- Schedule has Now and All rounds, with pool filters.
 - Winners are highlighted in green.
 - Stats can switch between Classic (default) and a New layout.
 - Buzzpoints show where in each tossup the buzzes landed.
-- Phones: tabs no longer break mid-word; category chips scroll sideways.
-- Fixed an error when switching tabs before the page finished loading.
+- Phones: tabs no longer break mid-word, and category chips scroll sideways.
+- Fixed an error when switching tabs before the page loaded.
 
 Release Notes for 9/28/2026
 
 [ LIVE HUB ]
 - Removed Broadcasts.
-- The Live Hub only reloads when something changed, and checks less often while nothing does.
+- The Live Hub reloads only when something changed.
 
 [ ROOM PAGE ]
 - Removed TD broadcasts.
@@ -984,58 +963,49 @@ Release Notes for 9/28/2026
 
 [ PUBLIC PAGE ]
 - Removed TD announcements.
-- The public page loads faster. New games show up within about a minute of upload.
+- The public page loads faster. New games show within about a minute.
 
 [ PERFORMANCE ]
-- The background job no longer rereads every tournament each minute.
-- Public pages are served prebuilt, and each tournament's stats rebuild runs on its own.
+- The background job no longer rereads all tournaments each minute.
+- Public pages are served prebuilt.
 
 Release Notes for 9/27/2026
 
 [ LIVE HUB ]
-- Added "Advance rounds automatically": advances once all rooms have started a game in the current round.
-- Room chips show which rooms have started the current round.
-- "Advance to Round N" is always shown, and says when the next round has no packet yet.
-- Auto-advance says when it's waiting on the next round's packet.
-- The Live Hub refreshes on its own every 30 seconds and when you come back to the tab.
+- Added "Advance rounds automatically".
+- Room chips show which rooms have started the round.
+- "Advance to Round N" is always shown.
+- Auto-advance says when it's waiting on the next packet.
+- The Live Hub refreshes each 30 seconds.
 - "Games in" now reads "games uploaded".
 
 [ SETUP ]
-- Tournaments now get 7 days of setup. Press Start tournament on the day; every link closes 48 hours after Start.
+- Tournaments get 7 days of setup. Links close 48 hours after Start.
 - Room links show "Tournament hasn't started" until Start.
-- The setup checklist now covers MODAQ Settings and Stats settings.
+- The setup checklist covers MODAQ Settings and Stats settings.
 - Moved the buzzpoints switch and password to Stats settings.
-- Removed room reopening. Rooms now close with the tournament.
+- Removed room reopening. Rooms close with the tournament.
 - New tournaments start with the public page on.
-- Stats settings is checked once you've opened it.
-- Packets + Tiebreakers now says what to upload and how packets reach the rooms.
+- Stats settings is checked once opened.
+- Packets + Tiebreakers says what to upload.
 
 [ READER ]
-- The scheduled matchup is locked in. Switching teams asks for confirmation.
-- Moderators pick starters on the start card, any number per team.
+- The scheduled matchup is locked in. Switching teams asks first.
+- Moderators pick starters on the start card.
 
 [ CATEGORIES ]
-- Added a Questions view: tossup conversion, power, neg and average buzz; bonus PPB and Easy/Medium/Hard conversion.
-- Bonus difficulty comes from the packet's e/m/h marks, or is ranked by conversion rate when there are none.
-- Added BB (bouncebacks): tossups won after the other team missed. Does not change points.
-- Fixed category counts showing readings instead of questions (doubled with two rooms).
+- Added a Questions view: tossup conversion, power, neg, bonus PPB and difficulty.
+- Bonus difficulty comes from the packet's e/m/h marks.
+- Added BB (bouncebacks).
+- Fixed category counts showing readings instead of questions.
 
 [ BUZZPOINTS ]
 - Added By Category.
 
 [ UI ]
-- Slow actions show progress: the button spins and counts ("Creating rooms… 3 of 8") with a bar underneath.
+- Slow actions show progress ("Creating rooms… 3 of 8").
 - New filter chips on the public and set pages.
 - Labels are now in Title Case.
-
-[ HUB ]
-- Tournaments can be removed from "Tournaments on this device". The tournament itself is kept.
-
-[ DEMO ]
-- Fixed the demo TD hub opening on Setup instead of the Live Hub.
-
-[ MISC ]
-- Added this changelog, linked from the tournament hub.
 
 Release Notes for 9/26/2026
 

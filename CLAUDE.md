@@ -21,6 +21,10 @@ Release Notes for 9/27/2026
 
 - One `- ` line per change a TD, moderator or player would notice; skip
   internal-only work (refactors, tests, docs).
+- Keep the voice of the July–September releases: "Added X.", "Fixed X.",
+  "Removed X.", or one short statement of fact ("Games can be moved
+  between rooms."). One clause, usually under ~80 characters. No how-to,
+  no reasons, no "so that…", no step-by-step UI walkthroughs.
 - Sections in use: RELEASE, HUB, SETUP, LIVE HUB, READER, ROOM PAGE,
   PUBLIC PAGE, CATEGORIES, BUZZPOINTS, STATS, EXPORTS, SCHEDULE, SETS,
   DEMO, ARCHIVE, SECURITY, PERFORMANCE, UI, MISC.
