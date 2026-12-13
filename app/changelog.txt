@@ -1,3 +1,13 @@
+Release Notes for 12/13/2026
+
+[ BUZZER ]
+- A player can be in a room from up to 3 tabs or devices at once, and any of them can buzz.
+- The room lists them once, with how many: "Elena (3)". Pressing the count shows each device and its own ping.
+- Moderators can take out one device with its ×, or all of a player's with the × beside their name.
+- A device that went quiet no longer counts once the player joins from another.
+- Joining from another device no longer waits for the moderator to let it in.
+- On the moderator's card, a × shows in the ping's place on hover, so names have more room.
+
 Release Notes for 12/12/2026
 
 [ READER ]

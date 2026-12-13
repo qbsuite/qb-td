@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// e2e_buzzer_tabs.mjs — one player, two tabs of the same tournament in one
-// browser (buzzer_pub.js claim: Web Locks): opening the public page again
-// (its Stats, beside the buzzer) leaves the buzzer where it is; a press in
-// the other tab moves it there; a reload of the tab that has it gets it
-// back; closing it hands it to a tab with its buzzer open. And the room
-// letting a page go for another device leaves that page a way back.
+// e2e_buzzer_tabs.mjs — one player on several tabs and devices
+// (buzzer/worker.js join, buzzer_pub.js claim): opening the public page
+// again (its Stats, beside the buzzer) doesn't join; a tab whose buzzer is
+// opened does, and counts: the room lists the player once, "(2)", on the
+// moderator's card and the player's Room tab; a reload counts once; three
+// devices at most; the moderator takes one device out from the card's
+// list; and a device that went quiet doesn't count once the player joins
+// from another.
 // Against the two local dev Workers e2e_buzzer_score.mjs uses, started here.
 //
 //   node tests/e2e_buzzer_tabs.mjs
@@ -103,45 +105,8 @@ const look = (x) => x.js(`(() => { const b = document.querySelector('.bzp .bzbtn
   return b ? { word: b.querySelector('span').textContent, down: d ? d.textContent : '' } : null; })()`);
 const lookIs = (x, word, label, ms = 10000) => until(async () => { const l = await look(x); return l && l.word === word ? l : null; }, label, ms).catch(() => null);
 const openSheet = (x) => x.js(`(() => { const f = document.querySelector('.bzfab'); if (!f || f.hidden) return false; f.click(); return true; })()`);
-const ELSEWHERE = 'Open in another tab or device. Press to use it here.';
+const FULL = "You're already in this room on 3 devices. Press to try again.";
 
-const c = await browser('Alder', 'Alder P1');
-const a = await tab(c, URL_T);
-await until(() => openSheet(a), 'the Buzzer button in tab A', 20000);
-ok('tab A: in the room', await lookIs(a, 'Buzz', 'tab A in the room', 20000));
-
-// the reported case: the tournament's Stats opened in another tab
-const b = await tab(c, URL_T + '#stats');
-await until(() => b.js(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`), 'the Buzzer button in tab B', 20000);
-await sleep(2500);
-ok('tab B opened on Stats: tab A keeps the buzzer', (await look(a)).word === 'Buzz', await look(a));
-await openSheet(b);
-const bl = await lookIs(b, 'Buzzer in use', 'tab B says the buzzer is elsewhere');
-ok('tab B\'s buzzer: "Buzzer in use", and how to take it', bl && bl.down === ELSEWHERE, bl);
-ok('tab A still in the room after tab B\'s buzzer opened', (await look(a)).word === 'Buzz', await look(a));
-
-// a press in tab B moves the buzzer there
-await b.js(`document.querySelector('.bzp .bzbtn').click(), true`);
-ok('a press in tab B: tab B in the room', await lookIs(b, 'Buzz', 'tab B in the room'));
-const al = await lookIs(a, 'Buzzer in use', 'tab A steps aside');
-ok('and tab A says the buzzer is elsewhere', al && al.down === ELSEWHERE, al);
-ok('the press only moved the buzzer: nobody has buzzed', (await look(b)).word === 'Buzz');
-// and back
-await a.js(`document.querySelector('.bzp .bzbtn').click(), true`);
-ok('a press in tab A takes it back', await lookIs(a, 'Buzz', 'tab A back') && await lookIs(b, 'Buzzer in use', 'tab B aside'));
-
-// a reload of tab A, with tab B's buzzer closed: tab A gets it back
-await b.js(`document.querySelector('.bzclose').click(), true`);
-await a.reload();
-await until(() => openSheet(a), 'the Buzzer button after the reload', 20000);
-ok('tab A reloaded: back in the room', await lookIs(a, 'Buzz', 'tab A after its reload', 20000));
-await sleep(1500);
-await openSheet(b);
-ok('tab B (its buzzer was closed through the reload) did not take it', (await lookIs(b, 'Buzzer in use', 'tab B', 4000)) && (await look(a)).word === 'Buzz', [await look(a), await look(b)]);
-
-// tab A closes while tab B's buzzer is open: tab B takes it on
-await a.close();
-ok('tab A closed: tab B, its buzzer open, takes it on', await lookIs(b, 'Buzz', 'tab B in the room', 15000));
 
 // The moderator: the room's buzzer card (buzzer_read.js), on a page of its own
 const info = await call('/b/' + room.secret);
@@ -149,67 +114,159 @@ const m = await openChrome(['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE loca
 await m.goto(URL_T);
 await m.js(`import('./js/buzzer_read.js').then((x) => (x.mountBuzzer(${JSON.stringify(info.buzzer)}, []), true))`);
 await m.waitJs(`!!document.querySelector('.bzr') && !document.querySelector('.bzr.down') && !document.querySelector('.bzr .bzdown')`, 'the moderator card', 20000);
-const asks = () => m.js(`[...document.querySelectorAll('.bzaskrow')].map((r) => r.querySelector('b').textContent + ' | ' + [...r.querySelectorAll('button')].map((x) => x.textContent).join(' '))`);
-const WAITING = 'Your name is in use on another device. Waiting for the moderator to let you in.';
+// the card's room list: each player once, with "(n)" when on more than one device
+const card = () => m.js(`[...document.querySelectorAll('.bzr .bzcols > div > span')].map((s) => s.title + (s.querySelector('.bzdevs') ? ' ' + s.querySelector('.bzdevs').textContent : '')).sort().join(', ')`);
+const cardIs = (want, label, ms = 8000) => until(async () => ((await card()) === want ? want : null), label, ms).catch(() => null);
+// a tab's own Room tab, the same way
+const roomList = (x) => x.js(`[...document.querySelectorAll('.bzp .bzpane .bzcols > div > span')].map((s) => s.title + (s.querySelector('.bzdevs') ? ' ' + s.querySelector('.bzdevs').textContent : '')).sort().join(', ')`);
 
-// another browser (another device) as the same player, while tab B has the
-// name: it waits, and tab B stays in
+const c = await browser('Alder', 'Alder P1');
+const a = await tab(c, URL_T);
+await until(() => openSheet(a), 'the Buzzer button in tab A', 20000);
+ok('tab A: in the room', await lookIs(a, 'Buzz', 'tab A in the room', 20000));
+ok('the card lists Alder P1 once, no count', await cardIs('Alder P1', 'card: one'), await card());
+
+// the reported case of 12/11: the tournament's Stats opened in another tab
+const b = await tab(c, URL_T + '#stats');
+await until(() => b.js(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`), 'the Buzzer button in tab B', 20000);
+await sleep(2500);
+ok('tab B opened on Stats, its buzzer closed: it does not join (still one)', (await card()) === 'Alder P1' && (await look(a)).word === 'Buzz', [await card(), await look(a)]);
+// its buzzer opened: in, as a second device
+await openSheet(b);
+ok('tab B\'s buzzer opened: tab B is in the room [was: "Buzzer in use"]', await lookIs(b, 'Buzz', 'tab B in the room'));
+ok('and tab A stays in', (await look(a)).word === 'Buzz', await look(a));
+ok('the card lists Alder P1 once, with (2)', await cardIs('Alder P1 (2)', 'card: (2)'), await card());
+ok('the player\'s Room tab shows (2) too', await until(async () => ((await roomList(a)) === 'Alder P1 (2)' ? 1 : null), 'room tab (2)', 5000).catch(() => null), await roomList(a));
+// no one ping beside a player on two devices: each device has its own, under the name
+const pingBeside = (x, root) => x.js(`(() => { const s = [...document.querySelectorAll('${root} .bzcols > div > span')].find((e) => e.title === 'Alder P1'); return s ? !!s.querySelector('.bzping') : null; })()`);
+ok('no ping beside "Alder P1 (2)", on the card or the Room tab', (await pingBeside(m, '.bzr')) === false && (await pingBeside(a, '.bzp .bzpane')) === false, [await pingBeside(m, '.bzr'), await pingBeside(a, '.bzp .bzpane')]);
+// the player's Room tab: (2) slides open to both devices, each with its ping, this one named so
+const subOpen = (x, root) => x.js(`(() => { const s = document.querySelector('${root} .bzsub'); return s ? { open: s.classList.contains('open'), h: Math.round(s.getBoundingClientRect().height),
+  rows: [...s.querySelectorAll('.bzdev')].map((r) => r.querySelector('.bzdevname').textContent + (r.querySelector('.bzping') ? ' + ping' : '')) } : null; })()`);
+await a.front(); // a background tab runs no transitions
+await sleep(300);
+const closed = await subOpen(a, '.bzp .bzpane');
+ok('Room tab: the devices start closed (no height)', closed && !closed.open && closed.h === 0, closed);
+await a.js(`document.querySelector('.bzp [data-bzdevs]').click(), true`);
+await sleep(400);
+const opened = await subOpen(a, '.bzp .bzpane');
+ok('Room tab: (2) opens them: "This device" and the other, each with a ping', opened && opened.open && opened.h > 20 && opened.rows.length === 2
+  && opened.rows.filter((r) => r === 'This device + ping').length === 1 && opened.rows.every((r) => r.endsWith('+ ping')), opened);
+ok('and the open list stays open when the room redraws', await (async () => { await b.js(`document.querySelector('.bzp [data-tab="Settings"]').click(), document.querySelector('.bzp [data-tab="Room"]').click(), true`); await sleep(300); const x = await subOpen(a, '.bzp .bzpane'); return x && x.open; })());
+await a.js(`document.querySelector('.bzp [data-bzdevs]').click(), true`);
+await sleep(400);
+ok('pressed again, they close', !(await subOpen(a, '.bzp .bzpane')).open);
+ok('no browser named on the Room tab', !(await a.js(`/Chrome|Safari|Firefox|Edge/.test(document.querySelector('.bzp .bzpane').textContent)`)));
+
+// a buzz from either device is the player's: both read Buzzed
+await b.js(`document.querySelector('.bzp .bzbtn').click(), true`);
+ok('a buzz from tab B: tab B reads Buzzed', await lookIs(b, 'Buzzed', 'tab B buzzed'));
+ok('and tab A reads Buzzed as well (the same player)', await lookIs(a, 'Buzzed', 'tab A buzzed'));
+ok('the order lists the player once', (await m.js(`document.querySelectorAll('.bzr .bzorder li').length`)) === 1);
+await m.js(`document.querySelector('.bzr .bzclear').click(), true`);
+ok('Clear: both open again', await lookIs(a, 'Buzz', 'tab A open') && await lookIs(b, 'Buzz', 'tab B open'));
+
+// a reload of tab A, with tab B's buzzer open: back in, counted once
+await a.reload();
+await sleep(3000);
+ok('tab A reloaded: still (2), not (3) nor (1)', await cardIs('Alder P1 (2)', 'card after reload'), await card());
+await openSheet(a);
+ok('and tab A reads Buzz', await lookIs(a, 'Buzz', 'tab A after its reload', 20000));
+
+// another device: the third
 const d = await browser('Alder', 'Alder P1');
 await d.goto(URL_T);
 await d.waitJs(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`, 'the other device', 20000);
-// its buzzer closed (the page in the background): it stays out, and asks the moderator nothing
-await sleep(4000);
-ok('the other device with its buzzer closed asks nothing: the card lists no one, the player stays in',
-  (await asks()).length === 0 && (await look(b)).word === 'Buzz', [await asks(), await look(b)]);
-await d.click('#refresh');
-await sleep(3500);
-ok('nor after Refresh reads the tournament again (no asking on every load)', (await asks()).length === 0, await asks());
 await d.click('.bzfab');
-const dw = await lookIs(d, 'Waiting', 'the other device waiting', 15000);
-ok('the same player from another device: it waits to be let in [was: it took the room and knocked the player out]', dw && dw.down === WAITING, dw);
-await sleep(1500);
-ok('and the player in the room stays in', (await look(b)).word === 'Buzz', await look(b));
-const ask = await until(async () => { const x = await asks(); return x.length ? x : null; }, 'the card lists it', 8000).catch(() => null);
-ok('the moderator\'s card lists it under "Joining from another device": Alder P1, Let in, Deny', ask && ask.join() === 'Alder P1 | Let in Deny'
-  && await m.js(`document.querySelector('.bzaskhead').textContent`) === 'Joining from another device', ask);
-await d.js(`document.querySelector('.bzp .bzbtn').click(), true`);
-await sleep(2000);
-ok('a press while waiting asks again, and still waits (the player is there)', (await look(d)).word === 'Waiting' && (await look(b)).word === 'Buzz', [await look(d), await look(b)]);
+ok('another device: in the room [was: it waited to be let in]', await lookIs(d, 'Buzz', 'device D in', 15000));
+ok('the card: (3)', await cardIs('Alder P1 (3)', 'card: (3)'), await card());
+ok('the card no longer has a "Joining from another device" box', await m.js(`!document.querySelector('.bzask')`));
+// a fourth: the room is full for this player
+const e4 = await browser('Alder', 'Alder P1');
+await e4.goto(URL_T);
+await e4.waitJs(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`, 'the fourth device', 20000);
+await e4.click('.bzfab');
+const fl = await lookIs(e4, 'Full', 'the fourth device full', 15000);
+ok('a fourth device: "Full", and why', fl && fl.down === FULL, fl);
+ok('the card stays at (3), the other three still in', (await card()) === 'Alder P1 (3)' && (await look(a)).word === 'Buzz' && (await look(d)).word === 'Buzz', [await card(), await look(a), await look(d)]);
 
-// the moderator lets it in: the name moves to it
-await m.js(`document.querySelector('[data-bzallow]').click(), true`);
-ok('Let in: the other device is in the room', await lookIs(d, 'Buzz', 'the other device in', 10000));
-const bl2 = await lookIs(b, 'Buzzer in use', 'tab B out', 10000);
-ok('and tab B is out, with its way back', bl2 && bl2.down === ELSEWHERE, bl2);
-ok('the card no longer lists it', (await until(async () => ((await asks()).length === 0 ? 'none' : null), 'the list empty', 5000).catch(() => null)) === 'none', await asks());
+// the moderator opens the list of the player's devices and takes one out
+const before = await m.js(`Math.round(document.querySelector('.bzr .bzsub').getBoundingClientRect().height)`);
+await m.js(`document.querySelector('.bzr [data-bzdevs]').click(), true`);
+const mid = await m.js(`new Promise((r) => setTimeout(() => r(Math.round(document.querySelector('.bzr .bzsub').getBoundingClientRect().height)), 60))`);
+await sleep(400);
+const rows = await m.js(`(() => { const s = document.querySelector('.bzr .bzsub.open'); return s ? [...s.querySelectorAll('.bzdev')].map((x) => x.querySelector('.bzdevname').textContent + ' | ' + x.querySelector('.bzdevname').title + ' | ' + !!x.querySelector('.bzping') + ' | ' + !!x.querySelector('[data-bzkickone]')) : null; })()`);
+const after = await m.js(`Math.round(document.querySelector('.bzr .bzsub').getBoundingClientRect().height)`);
+ok('(3) slides the devices open under the name: none, part way, all', before === 0 && mid > 0 && mid < after && after > 40, { before, mid, after });
+ok('three devices, each by its system, numbered when they share one ("Mac 1"), when it joined on hover, a ping and a ×',
+  rows && rows.length === 3 && rows.every((r, i) => new RegExp(`^Mac ${i + 1} \\| Mac ${i + 1} · \\d{1,2}:\\d\\d.* \\| true \\| true$`).test(r)), rows);
+// no browser named anywhere, on the card or the player's page
+ok('no browser named on the card', !(await m.js(`/Chrome|Safari|Firefox|Edge/.test(document.querySelector('.bzr').textContent)`)));
+// the newest, device D, is the last row
+await m.js(`[...document.querySelectorAll('.bzr [data-bzkickone]')].pop().click(), true`);
+ok('× on one: that device is out ("Removed")', await lookIs(d, 'Removed', 'device D removed'));
+ok('the others stay in, and the card shows (2)', await cardIs('Alder P1 (2)', 'card back to (2)') && (await look(a)).word === 'Buzz' && (await look(b)).word === 'Buzz', [await card(), await look(a), await look(b)]);
+ok('the list follows, still open: two rows', await until(() => m.js(`document.querySelectorAll('.bzr .bzsub.open .bzdev').length === 2 || null`), 'two rows', 5000).catch(() => false));
+// with room again, the fourth's press gets it in
+await e4.js(`document.querySelector('.bzp .bzbtn').click(), true`);
+ok('a press on "Full" once there is room: in', await lookIs(e4, 'Buzz', 'the fourth in', 10000));
+ok('the card: (3), and the open list three rows', await cardIs('Alder P1 (3)', 'card (3) again') && await until(() => m.js(`document.querySelectorAll('.bzr .bzsub.open .bzdev').length === 3 || null`), 'three rows', 5000).catch(() => false), await card());
+// a click off the card closes the list
+await m.js(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true`);
+await sleep(400);
+ok('a click off the card closes the list', await m.js(`!document.querySelector('.bzr .bzsub.open') && Math.round(document.querySelector('.bzr .bzsub').getBoundingClientRect().height) === 0`));
 
-// tab B presses to take it back: the other device is there now, so tab B waits
-await b.js(`document.querySelector('.bzp .bzbtn').click(), true`);
-const bw = await lookIs(b, 'Waiting', 'tab B waiting', 10000);
-ok('tab B, pressing to take it back, waits in its turn (nobody knocks anybody out)', bw && bw.down === WAITING && (await look(d)).word === 'Buzz', [bw, await look(d)]);
-// a third device tries the same name: the moderator denies it, and it goes
-// back to picking a name; tab B still waits
-const e3 = await browser('Alder', 'Alder P1');
-await e3.goto(URL_T);
-await e3.waitJs(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`, 'the third device', 20000);
-await e3.click('.bzfab');
-await lookIs(e3, 'Waiting', 'the third device waiting', 15000);
-const two = await until(async () => { const x = await asks(); return x.length === 2 ? x : null; }, 'two waiting', 8000).catch(() => null);
-ok('two devices waiting for the name: both listed', two && two.every((x) => x === 'Alder P1 | Let in Deny'), two);
-await m.js(`document.querySelectorAll('[data-bzdeny]')[1].click(), true`);
-const dn = await until(() => e3.js(`(() => { const b = document.querySelector('.bzwhostep .bad'); return b && b.textContent; })()`), 'denied', 10000).catch(() => null);
-ok('Deny: that device goes back to picking a name, told why', dn === 'The moderator didn\'t let you in as Alder P1.' && await e3.js(`!!document.querySelector('#bzwho')`), dn);
-ok('the card lists the other one still waiting, and tab B still waits', (await until(async () => ((await asks()).length === 1 ? 'one' : null), 'one left', 5000).catch(() => null)) === 'one'
-  && (await look(b)).word === 'Waiting', [await asks(), await look(b)]);
-e3.close();
-// the other device leaves: after a moment tab B gets the name, no moderator needed
-await d.close();
-ok('the other device leaves: tab B is let in after a moment', await lookIs(b, 'Buzz', 'tab B in', 15000));
-ok('the card lists nobody waiting', (await until(async () => ((await asks()).length === 0 ? 'none' : null), 'the list empty', 5000).catch(() => null)) === 'none', await asks());
-// tab B reloads: the same browser, let straight back in
-await b.reload();
-await until(() => openSheet(b), 'the Buzzer button after the reload', 20000);
-ok('tab B reloads: the same browser is let straight back in', await lookIs(b, 'Buzz', 'tab B after its reload', 20000));
+// a tab closed: one fewer
+await b.close();
+ok('tab B closed: (2)', await cardIs('Alder P1 (2)', 'card (2) after a close'), await card());
+e4.close();
+ok('the fourth device closed: (2) → no count', await cardIs('Alder P1', 'card one after closes', 10000), await card());
+
+// A device that went quiet (a laptop shut, a phone off its network) still
+// holds a connection the room hasn't heard close. Here: a connection that
+// never answers anything. The player then joins from another device.
+const tk2 = await call(`/pub/${slug}/buzzer`, { method: 'POST', json: { pw: PW } });
+const sockUrl = (name, dev) => `${WS}/t/${slug}/r/${room.id}/ws?` + new URLSearchParams({ token: tk2.token, name, team: 'Alder', dev, page: 'p' + Math.random().toString(36).slice(2, 9) });
+const ghost = (name) => new Promise((done, fail) => {
+  const s = new WebSocket(sockUrl(name, 'ghost-' + Math.random().toString(36).slice(2, 7)));
+  s.heard = [];
+  s.onmessage = (ev) => { try { s.heard.push(JSON.parse(ev.data).t); } catch (e) { /* hb */ } }; // hears, never answers
+  s.onopen = () => done(s);
+  s.onerror = fail;
+});
+const g1 = await ghost('Alder P2');
+ok('a quiet device for Alder P2 is in the room', await cardIs('Alder P1, Alder P2', 'P2 on the card'), await card());
+const p2 = await browser('Alder', 'Alder P2');
+await p2.goto(URL_T);
+await p2.waitJs(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`, 'P2 on another device', 20000);
+await p2.click('.bzfab');
+ok('Alder P2 on another device: in the room', await lookIs(p2, 'Buzz', 'P2 in', 15000));
+ok('for a moment, Alder P2 (2)', await cardIs('Alder P1, Alder P2 (2)', 'P2 (2)', 3000), await card());
+ok('the quiet one is let go within moments: Alder P2 counts once', await cardIs('Alder P1, Alder P2', 'P2 once', 6000), await card());
+ok('the quiet one was told to join again (rejoin)', await until(() => g1.heard.includes('rejoin') || null, 'rejoin', 5000).catch(() => false), g1.heard);
+g1.close();
+
+// at three, quiet ones are checked before a fourth is turned away
+const q = [await ghost('Alder P1'), await ghost('Alder P1')];
+ok('Alder P1: tab A and two quiet devices: (3)', await cardIs('Alder P1 (3), Alder P2', 'P1 (3)'), await card());
+const f = await browser('Alder', 'Alder P1');
+await f.goto(URL_T);
+await f.waitJs(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`, 'device F', 20000);
+await f.click('.bzfab');
+ok('a new device while two of three are quiet: let in, not "Full"', await lookIs(f, 'Buzz', 'device F in', 15000), await look(f));
+ok('the card: tab A and the new one, (2)', await cardIs('Alder P1 (2), Alder P2', 'P1 (2)'), await card());
+for (const s of q) s.close();
+
+// a plain socket that answers keeps its place: the check lets go only the silent
+const live = await new Promise((done) => { const s = new WebSocket(sockUrl('Alder P2', 'live')); s.onmessage = (ev) => { try { const x = JSON.parse(ev.data); if (x.t === 'ping') s.send(JSON.stringify({ t: 'pong', n: x.n })); } catch (e) { /* hb */ } }; s.onopen = () => done(s); });
+const p2b = await browser('Alder', 'Alder P2');
+await p2b.goto(URL_T);
+await p2b.waitJs(`!!document.querySelector('.bzfab') && !document.querySelector('.bzfab').hidden`, 'P2 third device', 20000);
+await p2b.click('.bzfab');
+await lookIs(p2b, 'Buzz', 'P2 third device in', 15000);
+await sleep(3500);
+ok('devices that answer the check stay: Alder P2 (3)', (await card()) === 'Alder P1 (2), Alder P2 (3)', await card());
+live.close();
 m.close();
 
 console.log(`\n${passed} passed, ${failed} failed`);

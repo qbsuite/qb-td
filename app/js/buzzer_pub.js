@@ -7,7 +7,7 @@
 import { pub, CODE_FIELD } from './api.js';
 import { pickerHtml, wirePicker } from './newstats.js';
 import { demoRoom } from './buzzer_demo.js';
-import { joinRoom, beep, esc, shortNames, sound, orderHtml, soundHtml, wireSound, teamsHtml } from './buzzer_client.js';
+import { joinRoom, beep, esc, shortNames, sound, orderHtml, soundHtml, wireSound, teamsHtml, devsToggle, pingHtml } from './buzzer_client.js';
 import { liveSheet, liveDetail, teamInitials } from '../engine/scoresheet.js';
 import { sheetHtml } from './sheetview.js';
 import { ICON, named } from './icons.js';
@@ -15,6 +15,7 @@ import { ICON, named } from './icons.js';
 // a token lasts up to 12 hours: ask for a new one once it is 10 hours old
 const TOKEN_FRESH_MS = 10 * 60 * 60 * 1000;
 const TOKEN_LIFE_MS = 12 * 60 * 60 * 1000;
+const MAX_DEVICES = 3; // buzzer/worker.js: one player's devices in a room at once
 
 // Buzz when the button goes down, or when it comes back up: the player's
 // choice, remembered on this device, and made apart for the two ways of
@@ -38,6 +39,14 @@ let page = null;
 let KEY = '';
 // players are named in full here (the moderator's card shortens them)
 const label = (n) => n;
+// A player in on more than one device: "(2)" slides open to each device
+// under the name, with its own ping, this page's own called so
+const devsOpen = new Set();
+const devs = {
+  button: true,
+  open: (k) => devsOpen.has(k),
+  row: (p, c, name) => `<span class="bzdevname">${c.id && c.id === st.device ? 'This device' : esc(name)}</span>${pingHtml(c.rtt)}`,
+};
 
 // what this device remembers, so coming back to the page goes straight in:
 // {pw, tk, rooms, at} the password and the token it last got (the room ids
@@ -52,12 +61,6 @@ let conn = null;
 let gen = 0; // counts enter(): a token asked for an earlier room is dropped
 let st = { live: false, players: [], buzz: null, list: [], pending: false };
 let wrong = false;
-let denied = null;  // the name the moderator didn't let this device in as
-// the name is in the room from another device and this page's buzzer is
-// closed (a background tab, a laptop left open): it stays out, asking the
-// moderator nothing, until its buzzer is opened
-let parked = false;
-const panelOpen = () => panel.isConnected && !panel.closest('[hidden]');
 let pressed = false; // this player pressed since the last Clear
 let been = false;    // this page has been in its room
 let tab = 'Room';     // what shows under the button: Room, Scoresheet, Schedule or Settings
@@ -305,54 +308,39 @@ function roomTeams(id) {
   return page.teams().filter((t) => page.games(t.name).some((r) => !r.bye && r.round === round && r.room === id));
 }
 
-// One tab of a browser holds a tournament's buzzer at a time (Web Locks).
-// The room lets each player in once, the newest page winning, so a second
-// tab of the tournament (its Stats, opened beside the buzzer) joining by
-// itself would cut the first one off. A tab that finds the buzzer held
-// stays out and says so, and a press there takes it over. When the holder
-// closes, a tab with its buzzer open takes it on; one with the buzzer
-// closed leaves it for the next to open theirs, so a reload of the tab
-// that had it gets it back.
+// A player can be in the room from more than one tab or device, and each
+// counts (the room lists them once, with how many). Opening the public page
+// again, though (its Stats, beside the buzzer), shouldn't make another: of
+// a browser's tabs, one joins by itself on loading (the first, holding a
+// Web Lock while it's open), and any other joins once its own buzzer is
+// opened. A reload of the tab that had it gets it back.
 const LOCKS = typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null;
 const locking = () => Boolean(LOCKS) && !isDemo();
-let lock = 'idle';  // idle, asking (to take it if free), held, away (another tab has it)
-let lockGen = 0;
+let lock = 'idle';  // idle, asking (to take it if free), held, other (another tab has it)
 let lockWait = null;
-let away = false;   // in use in another tab, or the room let this page go for another
-const sheetOpen = () => panel.isConnected && !panel.closest('[hidden]') && document.visibilityState === 'visible';
-// how: 'first' (only if free), 'wait' (for the tab that has it), 'steal'
+const sheetOpen = () => panel.isConnected && !panel.closest('[hidden]');
+// This tab was in the room before its reload (its old page may hold the
+// lock a moment longer, and a Stats tab waiting for it must not get in first)
+const inKey = () => 'qbtdBuzzerIn:' + page.slug;
+const reloaded = (() => { try { return performance.getEntriesByType('navigation')[0].type === 'reload'; } catch (e) { return false; } })();
+const wasIn = () => { try { return reloaded && sessionStorage.getItem(inKey()) === '1'; } catch (e) { return false; } };
+function markIn(on) { try { if (on) sessionStorage.setItem(inKey(), '1'); else sessionStorage.removeItem(inKey()); } catch (e) { /* private */ } }
+// first: only if free, and join with it; wait: for the tab that has it,
+// taken on only with this tab's buzzer open (or by the tab that had it,
+// reloaded), so a reload gets it back
 function claim(how) {
-  const n = ++lockGen;
   if (lockWait) { lockWait.abort(); lockWait = null; }
-  let opts = { steal: true };
-  if (how === 'first') { opts = { ifAvailable: true }; lock = 'asking'; }
-  if (how === 'wait') { lockWait = new AbortController(); opts = { signal: lockWait.signal }; }
+  let opts = { ifAvailable: true };
+  if (how === 'first') lock = 'asking';
+  else { lockWait = new AbortController(); opts = { signal: lockWait.signal }; }
   LOCKS.request('qbtd-buzzer:' + page.slug, opts, (l) => {
-    if (n !== lockGen) return null;
     lockWait = null;
-    if (!l) { lock = 'away'; away = true; draw(); claim('wait'); return null; }
-    // freed by the tab that had it: taken on only with the buzzer open
-    if (how === 'wait' && !sheetOpen()) { lock = 'idle'; away = false; draw(); return null; }
+    if (!l) { lock = 'other'; claim('wait'); return null; }
+    if (how === 'wait' && !sheetOpen() && !wasIn()) { lock = 'idle'; return null; }
     lock = 'held';
-    away = false;
-    enter();
+    if (!conn) enter();
     return new Promise(() => {}); // held while the page is open
-  }).catch(() => {
-    // taken by another tab (a request this tab replaced says nothing)
-    if (n !== lockGen) return;
-    lock = 'away';
-    away = true;
-    if (conn) { conn.close(); conn = null; }
-    st = { ...st, live: false };
-    draw();
-    claim('wait');
-  });
-}
-// a press while it's in use elsewhere: the buzzer comes here
-function takeHere() {
-  away = false;
-  if (locking() && lock !== 'held') { claim('steal'); draw(); return; }
-  enter();
+  }).catch(() => { /* given up for another wait */ });
 }
 
 // Another room picked (the Schedule tab's Go to room or a row, or the room
@@ -369,7 +357,6 @@ function toRoom(r) {
 }
 
 function enter() {
-  parked = false;
   if (conn) conn.close();
   conn = null;
   gen++;
@@ -380,16 +367,19 @@ function enter() {
   if (me.pw && me.team && me.name) {
     if (me.room == null) me.room = scheduledRoom(me.team);
     if (!hasBuzzer(me.room)) { const first = buzzerRooms()[0]; me.room = first ? first.id : null; }
-    // another tab has the buzzer, or this one is still asking
-    if (me.room != null && locking() && lock !== 'held') {
-      if (lock === 'idle') claim('first');
+    // the lock, if free, so a tab opened later doesn't join by itself
+    if (me.room != null && locking() && lock === 'idle') claim('first');
+    // another tab of this browser is in the room, or this one is still
+    // asking: in only once this tab's buzzer is open (or it was in before
+    // its reload)
+    if (me.room != null && locking() && lock !== 'held' && !sheetOpen() && !wasIn()) {
       draw();
       return;
     }
     if (me.room != null) {
-      away = false;
       const on = (s, why) => {
         st = s;
+        if (s.live && !been) markIn(true);
         if (s.live) been = true;
         // the presser heard it on pressing
         if (why === 'pending' && sound.on && !pressed) beep();
@@ -398,13 +388,6 @@ function enter() {
           navigator.vibrate(s.buzz.name === me.name && s.buzz.team === me.team ? 200 : [40, 60, 40]);
         }
         if (why === 'refused') { me = {}; keep(); wrong = true; conn = null; }
-        // the room let this page go: the player joined again in another
-        // tab (one without Web Locks) or on another device
-        if (why === 'elsewhere') { away = true; conn = null; }
-        // sent away by the moderator: back to picking a name
-        if (why === 'denied') { denied = me.name; delete me.name; keep(); conn = null; }
-        if (why === 'taken' && !panelOpen()) { parked = true; if (conn) conn.close(); conn = null; st = { ...st, waiting: false, live: false }; }
-        if (why === 'hello') denied = null;
         draw();
       };
       // the demo tournament's rooms are played in the page by stand-ins
@@ -440,7 +423,7 @@ function draw() {
   if (!me.team || !me.name) {
     const items = page.teams().flatMap((t) => t.players.map((name) => ({ name, team: t.name })))
       .sort((x, y) => x.team.localeCompare(y.team) || x.name.localeCompare(y.name));
-    panel.innerHTML = `<div class="bzstep bzwhostep">${denied ? `<div class="bad">The moderator didn't let you in as ${esc(denied)}.</div>` : ''}<p class="bzhelp">Select your name.</p>${pickerHtml('bzwho', items, -1)}</div>`;
+    panel.innerHTML = `<div class="bzstep bzwhostep"><p class="bzhelp">Select your name.</p>${pickerHtml('bzwho', items, -1)}</div>`;
     const btn = panel.querySelector('#bzwho');
     btn.textContent = 'Search players';
     btn.classList.add('empty');
@@ -471,7 +454,7 @@ function draw() {
         <span class="bzdots" aria-hidden="true"><i class="d-open"></i><i class="d-mine"></i><i class="d-lock"></i></span></span>
       ${colors.v === 'Custom' ? `<span class="bzcustom">${CUSTOM_PARTS.map(([k, n]) => `<label class="bzanim">${n} <input type="color" data-bzc="${k}" value="${custom.v[k]}"></label>`).join('')}</span>` : ''}
     </div>`
-    : teamsHtml(st.players, label, true);
+    : teamsHtml(st.players, label, true, null, devs);
   if (!panel.querySelector('.bzroom')) panel.innerHTML = `<div class="bzroom">${PARTS.map((x) => `<div data-part="${x}"></div>`).join('')}</div>`;
   // the demo's one switch, small, over the room's own top line
   put('top', `${isDemo() ? `<label class="bzsim"><input type="checkbox" data-bzsim${simulated.v ? ' checked' : ''}> Simulate other buzzes</label>` : ''}<div class="bztop">
@@ -480,14 +463,17 @@ function draw() {
       <button class="linkbtn" data-leave>Leave</button>
     </div>`);
   put('score', scoreHtml());
-  const out = away || st.waiting || !st.live;
-  const removed = st.removed && !st.live && !st.waiting;
+  // not in the room: another tab of this browser is, and this one's buzzer
+  // hasn't been opened yet (a press, or opening it, joins)
+  const other = !conn && me.room != null;
+  const out = other || !st.live;
+  const removed = st.removed && !st.live;
+  const full = st.full && !st.live;
   put('well', `<div class="bzwell s-${shape.v.toLowerCase()}"><button class="bzbtn${out ? ' off' : look === 'mine' ? ' mine' : look === 'locked' ? ' locked' : ''}">
-      <span>${away ? 'Buzzer in use' : st.waiting ? 'Waiting' : removed ? 'Removed' : !st.live ? (been ? 'Reconnecting' : 'Connecting') : look === 'mine' ? 'Buzzed' : look === 'locked' ? 'Locked' : 'Buzz'}</span>
+      <span>${removed ? 'Removed' : full ? 'Full' : other ? 'Join' : !st.live ? (been ? 'Reconnecting' : 'Connecting') : look === 'mine' ? 'Buzzed' : look === 'locked' ? 'Locked' : 'Buzz'}</span>
       ${look || out ? '' : '<kbd>Space</kbd>'}
     </button></div>`, true);
-  put('down', away ? '<div class="bzdown" role="status">Open in another tab or device. Press to use it here.</div>'
-    : st.waiting ? '<div class="bzdown" role="status">Your name is in use on another device. Waiting for the moderator to let you in.</div>'
+  put('down', full ? `<div class="bzdown" role="status">You're already in this room on ${MAX_DEVICES} devices. Press to try again.</div>`
     : removed ? '<div class="bzdown" role="status">The moderator removed you from this room. Press to join again.</div>'
     : !st.live && been ? '<div class="bzdown" role="status">Disconnected. Press to retry.</div>' : '');
   put('order', orderHtml(st.list, label));
@@ -497,12 +483,10 @@ function draw() {
 }
 
 function press(at = null) {
-  if (away) { takeHere(); return; }
-  // taken out by the moderator: a press joins again
-  if (st.removed && !st.live && !st.waiting) { enter(); return; }
-  // the name is in the room from another device: a press asks the room
-  // again (the other device may have gone quiet); the moderator can let it in
-  if (st.waiting) { if (conn && conn.rejoin) conn.rejoin(); return; }
+  // not in yet (another tab of this browser is), taken out by the
+  // moderator, or the room was full: a press joins (again)
+  if (!conn && me.room != null) { enter(); return; }
+  if ((st.removed || st.full) && !st.live) { enter(); return; }
   // disconnected: a press tries the connection again at once
   if (conn && !st.live) { conn.retry(); return; }
   // a press behind someone else's buzz still joins the order, once
@@ -604,9 +588,11 @@ function wirePanel() {
   panel.addEventListener('click', (e) => {
     const row = e.target.closest('tr[data-goroom], .bznext');
     if (row) { goRoom(row); return; }
+    const dv = e.target.closest('[data-bzdevs]');
+    if (dv) { const k = dv.dataset.bzdevs; if (devsToggle(panel, k)) devsOpen.add(k); else devsOpen.delete(k); return; }
     const t = e.target.closest('button');
     if (!t) return;
-    if (t.dataset.leave != null) { me = { pw: me.pw, tk: me.tk, rooms: me.rooms, at: me.at, region: me.region }; keep(); enter(); }
+    if (t.dataset.leave != null) { markIn(false); me = { pw: me.pw, tk: me.tk, rooms: me.rooms, at: me.at, region: me.region }; keep(); enter(); }
     else if (t.dataset.when) { when[t.dataset.how].v = t.dataset.when; draw(); }
     else if (t.dataset.score) { showScore.v = t.dataset.score === 'show'; draw(); }
     // the score line opens the Scoresheet tab
@@ -733,7 +719,7 @@ export function mountBuzzer(p) {
     document.body.append(fab, sheet);
     // opened in a tab without the room (the buzzer was in another, since
     // closed): it joins now
-    fab.onclick = () => { sheet.hidden = false; place(); if (!conn && !away && me.pw && me.team && me.name) { parked = false; enter(); } };
+    fab.onclick = () => { sheet.hidden = false; place(); if (!conn && me.pw && me.team && me.name) enter(); };
     // a link with ?buzzer opens on the buzzer (the Tutorials page's demo link)
     if (new URLSearchParams(location.search).has('buzzer') && p.on()) sheet.hidden = false;
     sheet.querySelector('.bzclose').onclick = () => { note(); sheet.hidden = true; };
@@ -749,7 +735,7 @@ export function mountBuzzer(p) {
   // a name being looked for is left alone
   if (panel.querySelector('.pickpanel:not([hidden])')) return;
   // remembered, but the schedule wasn't there to find the room in: join now
-  if (!conn && !parked && me.pw && me.team && me.name) enter();
+  if (!conn && me.pw && me.team && me.name) enter();
   // a password being typed is left alone
   else if (me.pw) draw();
 }

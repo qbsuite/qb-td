@@ -4,11 +4,13 @@
 // carries `buzzer` ({slug, room, token}), or a resumed game finds what its
 // room link remembered on this device. Otherwise nothing here runs.
 //
-// The card: who buzzed, in order, who is in the room, Clear and Sound. A
+// The card: who buzzed, in order, who is in the room (a player on more
+// than one device once, with how many, opening to each device to take one
+// out), Clear and Sound. A
 // frame goes around the page from the first buzz until Clear. A buzz also
 // readies that player in MODAQ's own menu: click the word they buzzed on
 // and their Correct / Wrong choices are already open.
-import { joinRoom, playSound, shortNames, teamSound, teamSoundsHtml, wireTeamSounds, orderHtml, teamsHtml, esc } from './buzzer_client.js';
+import { joinRoom, playSound, shortNames, teamSound, teamSoundsHtml, wireTeamSounds, orderHtml, teamsHtml, devsToggle, pingHtml, esc } from './buzzer_client.js';
 
 /* ---------- what a room link remembers for its game links ---------- */
 
@@ -109,13 +111,24 @@ export function mountBuzzer(info, names) {
   });
 
   // who is in the room, a column a team (buzzer_client.js), each with a
-  // × (shown on hover) that takes them out of the room
+  // × (shown on hover) that takes them out of the room, every device of theirs
   const kick = (p) => `<button class="bzkick" data-bzkick data-n="${esc(p.name)}" data-t="${esc(p.team)}" aria-label="Remove ${esc(p.name)}" title="Remove">×</button>`;
-  const listHtml = () => teamsHtml(st.players, label, true, kick);
-  // who waits to join under a name already in the room from another
-  // device (buzzer/worker.js join): the moderator can let them in
-  const askHtml = () => (st.asking && st.asking.length ? `<div class="bzask"><div class="bzaskhead">Joining from another device</div>${st.asking.map((w) => `<div class="bzaskrow">
-    <b title="${esc(w.name)} · ${esc(w.team)}">${esc(label(w.name))}</b><button data-bzallow="${esc(w.id)}">Let in</button><button data-bzdeny="${esc(w.id)}">Deny</button></div>`).join('')}</div>` : '');
+  // A player in on more than one device (tabs, a phone and a laptop) shows
+  // how many; that slides open the list of them under the name, each with
+  // its own ping and a × to take that one out.
+  const devsOpen = new Set(); // playerKey of each player whose devices are open
+  const clock = (at) => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+  const devs = {
+    button: true,
+    open: (k) => devsOpen.has(k),
+    row: (p, c, name) => `<span class="bzdevname" title="${esc(name)} · ${esc(clock(c.at))}">${esc(name)}</span>${pingHtml(c.rtt)}
+      <button class="bzkick" data-bzkickone="${esc(c.id)}" aria-label="Remove this device" title="Remove">×</button>`,
+  };
+  const listHtml = () => {
+    // a player down to one device (or gone) closes: their list doesn't spring open if they come back on two
+    for (const k of devsOpen) if (!st.players.some((p) => p.n > 1 && p.name + '\n' + p.team === k)) devsOpen.delete(k);
+    return teamsHtml(st.players, label, true, kick, devs);
+  };
 
   function draw() {
     const b = st.buzz;
@@ -128,7 +141,7 @@ export function mountBuzzer(info, names) {
     const down = st.live ? '' : `<div class="bzdown" role="status"><span>${been ? 'Buzzer disconnected' : 'Connecting'}</span>${been ? '<button data-bzretry>Reconnect</button>' : ''}</div>`;
     // the card: who has it and Clear, the buzzes in order, who is in the room
     box.innerHTML = `<div class="bzhead" title="Drag to move"><span class="bzgrip" aria-hidden="true">⋮⋮</span><span class="bztitle">Buzzer</span>${clear}${count}</div>${down}
-    ${orderHtml(st.list, label) || '<div class="bzwho none">No buzz</div>'}${askHtml()}${listHtml()}
+    ${orderHtml(st.list, label) || '<div class="bzwho none">No buzz</div>'}${listHtml()}
     <div class="bzfoot"><button type="button" class="bzgear" data-bzset aria-label="Buzzer sounds" title="Buzzer sounds" aria-expanded="${showSet}">${GEAR}</button></div>
     ${showSet ? teamSoundsHtml(gameTeams) : ''}${CORNERS}`;
     if (pos) place();
@@ -215,11 +228,17 @@ export function mountBuzzer(info, names) {
     if (e.target.closest('[data-bzretry]')) { conn.retry(); return; }
     const k = e.target.closest('[data-bzkick]');
     if (k) { conn.remove(k.dataset.n, k.dataset.t); return; }
-    const allow = e.target.closest('[data-bzallow]');
-    if (allow) { conn.allow(allow.dataset.bzallow); return; }
-    const deny = e.target.closest('[data-bzdeny]');
-    if (deny) { conn.deny(deny.dataset.bzdeny); return; }
+    const one = e.target.closest('[data-bzkickone]');
+    if (one) { conn.removeOne(one.dataset.bzkickone); return; }
+    const dv = e.target.closest('[data-bzdevs]');
+    if (dv) { const k = dv.dataset.bzdevs; if (devsToggle(box, k)) devsOpen.add(k); else devsOpen.delete(k); return; }
     if (e.target.closest('.bzclear')) conn.clear();
+  });
+  // open device lists close on a click anywhere off the card
+  document.addEventListener('pointerdown', (e) => {
+    if (!devsOpen.size || box.contains(e.target)) return;
+    for (const k of devsOpen) devsToggle(box, k);
+    devsOpen.clear();
   });
   // C clears, as the button does. MODAQ's own keys are E, N, P, B and 1-5.
   // Not while typing, not with a modifier held, not behind an open dialog.

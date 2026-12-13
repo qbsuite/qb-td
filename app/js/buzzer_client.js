@@ -7,10 +7,7 @@ const SERVER = new URLSearchParams(location.search).get('buzzerws') || BUZZER_WS
 
 const HEARTBEAT_MS = 5000, HEARTBEAT_WAIT_MS = 2500, REBUZZ_MS = 3000, BUZZ_WAIT_MS = 1200, RETRY_MAX_MS = 15000;
 
-// This browser, as the buzzer rooms know it: a player joining under a name
-// already in the room from another browser waits for the moderator
-// (buzzer/worker.js join); from this browser (a reload, another tab) it
-// takes the place of the one before
+// This browser, as the buzzer rooms know it (buzzer/worker.js join)
 let device = null;
 export function deviceId() {
   if (device) return device;
@@ -22,6 +19,10 @@ export function deviceId() {
   return device;
 }
 
+// This page, new on each load: its connection after a drop is the same
+// device, and takes the place of the one before rather than counting twice
+const PAGE = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
 export function joinRoom({ slug, room, name = '', team = '', token, on }) {
   let ws = null;
   let closed = false;
@@ -32,10 +33,9 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
   let want = 0;      // when a buzz was pressed that the room has not answered yet
   let dropNow = null; // gives up on the current connection and joins again
   let again = null;   // the wait before the next try, while one is being waited out
-  // waiting: this player's name is in the room from another browser, and
-  // this page waits for the moderator; asking (a reader's): who waits
   // removed: taken out of the room by the moderator (a press joins again)
-  const state = { live: false, players: [], buzz: null, list: [], pending: false, refused: false, over: false, waiting: false, asking: [], removed: false };
+  // full: this player is in the room on as many devices as it takes
+  const state = { live: false, players: [], buzz: null, list: [], pending: false, refused: false, over: false, removed: false, full: false };
   const tell = (why) => on({ ...state }, why);
   const open = async () => {
     if (closed) return;
@@ -44,7 +44,7 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
     if (closed) return;
     if (!tk) { closed = true; state.refused = true; tell('refused'); return; }
     const q = new URLSearchParams({ name, team, token: tk });
-    if (name) q.set('dev', deviceId());
+    if (name) { q.set('dev', deviceId()); q.set('page', PAGE); }
     ws = new WebSocket(`${SERVER}/t/${encodeURIComponent(slug)}/r/${room}/ws?${q}`);
     let opened = false;
     const sock = ws;
@@ -80,22 +80,18 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
       if (m.t === 'hello' && want && Date.now() - want < REBUZZ_MS && !m.buzz) sock.send(JSON.stringify({ t: 'buzz' }));
       if (m.t !== 'ping' && m.t !== 'players') want = 0;
       if (m.t === 'ping') { ws.send(JSON.stringify({ t: 'pong', n: m.n })); return; }
-      // the name is in the room from another browser: wait to be let in
-      if (m.t === 'taken') { state.waiting = true; tell('taken'); return; }
-      // let in: join again, and the room takes this browser
-      if (m.t === 'allowed') { state.waiting = false; drop('allowed'); return; }
-      if (m.t === 'waiting') { state.asking = m.list || []; tell('waiting'); return; }
-      // sent away by the moderator: nothing to rejoin
-      if (m.t === 'denied') { closed = true; state.waiting = false; state.live = false; clearInterval(beat); clearTimeout(owed); tell('denied'); try { ws.close(); } catch (e2) { /* gone */ } return; }
-      // taken out of the room by the moderator: not rejoined by itself
-      if (m.t === 'removed') { closed = true; state.removed = true; state.live = false; state.players = []; state.buzz = null; state.list = []; state.pending = false; clearInterval(beat); clearTimeout(owed); tell('removed'); try { ws.close(); } catch (e2) { /* gone */ } return; }
-      // this player joined again somewhere else: this page steps aside
-      if (m.t === 'elsewhere') { closed = true; state.live = false; clearInterval(beat); clearTimeout(owed); tell('elsewhere'); try { ws.close(); } catch (e2) { /* gone */ } return; }
+      // taken out of the room by the moderator, or the player is in it on
+      // as many devices as it takes: not rejoined by itself
+      if (m.t === 'removed' || m.t === 'full') {
+        closed = true; state[m.t] = true; state.live = false; state.players = []; state.buzz = null; state.list = []; state.pending = false;
+        clearInterval(beat); clearTimeout(owed); tell(m.t); try { ws.close(); } catch (e2) { /* gone */ } return;
+      }
       // the room stopped hearing this page's heartbeat and let it go
       if (m.t === 'rejoin') { drop('rejoin'); return; }
       // the tournament's links closed: the room is over, nothing to rejoin
       if (m.t === 'over') { closed = true; state.live = false; state.over = true; tell('over'); try { ws.close(); } catch (e2) { /* gone */ } return; }
-      if (m.t === 'hello') { state.players = m.players; state.buzz = m.buzz; state.list = m.list || []; state.pending = false; state.waiting = false; if (m.waiting) state.asking = m.waiting; }
+      // you.id: this page's own device among a player's (players[].c)
+      if (m.t === 'hello') { state.players = m.players; state.buzz = m.buzz; state.list = m.list || []; state.pending = false; state.device = (m.you && m.you.id) || null; }
       else if (m.t === 'players') state.players = m.players;
       else if (m.t === 'pending') { state.pending = true; state.first = m.team != null ? { name: m.name, team: m.team } : null; }
       else if (m.t === 'buzz') {
@@ -112,8 +108,6 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
       state.live = false;
       state.why = 'closed ' + e.code;
       if (closed) return;
-      // 4004: this browser waits again on a newer page
-      if (e.code === 4000 || e.code === 4004) { closed = true; tell('elsewhere'); return; }
       // the tournament's links closed: the room is over, nothing to rejoin
       if (e.code === 4001) { closed = true; state.over = true; tell('over'); return; }
       // refused: two tries and never let in. Once in, a lost network is not a
@@ -149,12 +143,10 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
       setTimeout(() => { if (want === at && !closed && dropNow) dropNow('buzz'); }, BUZZ_WAIT_MS);
     },
     clear: () => send({ t: 'clear' }),
-    allow: (id) => send({ t: 'allow', id }),
-    deny: (id) => send({ t: 'deny', id }),
-    // take a player out of the room (they can join again)
+    // take a player out of the room, each of their devices (they can join again)
     remove: (name, team) => send({ t: 'remove', name, team }),
-    // waiting: ask the room again (the one with the name may have gone quiet)
-    rejoin: () => { if (!closed && dropNow) dropNow('rejoin'); },
+    // take one of a player's devices out (players[].c[].id)
+    removeOne: (id) => send({ t: 'remove', id }),
     retry,
     close: () => {
       closed = true; clearInterval(beat); clearTimeout(owed); clearTimeout(again);
@@ -334,18 +326,49 @@ export function wireSound(root) {
     width. In a row the team names share one line of the grid and the
     players the next, so the lines under the names stay level however long
     a name is.
-    players: [{name, team}]; label(name) -> what to show; pings: each
-    player's round trip beside them; extra(player) -> more after the name. */
-export function teamsHtml(players, label, pings = false, extra = null) {
+    players: [{name, team, rtt, n, c}]; label(name) -> what to show; pings:
+    each player's round trip beside them; extra(player) -> more after the name.
+    A player in on more than one device (n) shows how many, "(2)", where the
+    ping goes (no one figure stands for several); under the name, each device
+    with its own, given devs: {row(player, device, name) -> its line (name:
+    deviceNames'), open(key) -> shown (false: closed, until devsToggle opens
+    it), button: the count opens and closes them}. */
+export const playerKey = (p) => p.name + '\n' + p.team;
+export function teamsHtml(players, label, pings = false, extra = null, devs = null) {
   const teams = new Map();
   for (const p of players) teams.set(p.team, [...(teams.get(p.team) || []), p]);
   if (!teams.size) return '';
   const all = [...teams];
   const rows = [];
   for (let i = 0; i < all.length; i += 2) rows.push(all.slice(i, i + 2));
-  const row = (pair) => `<div class="bzcols${pings ? ' pings' : ''}${all.length === 1 ? ' one' : ''}">${pair.map(([t, ps]) => `<b title="${esc(t)}">${esc(t)}</b><div>${ps.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0)).map((p) =>
-    `<span title="${esc(p.name)}">${pings || extra ? `<em>${esc(label(p.name))}</em>${pings ? pingHtml(p.rtt) : ''}${extra ? extra(p) : ''}` : esc(label(p.name))}</span>`).join('')}</div>`).join('')}</div>`;
+  const many = (p) => p.n > 1;
+  const listed = (p) => many(p) && devs && Array.isArray(p.c) && p.c.length > 1;
+  const count = (p) => (!many(p) ? '' : listed(p) && devs.button
+    ? `<button type="button" class="bzdevs" data-bzdevs="${esc(playerKey(p))}" aria-expanded="${devs.open(playerKey(p))}" title="${p.n} devices">(${p.n})</button>`
+    : `<i class="bzdevs">(${p.n})</i>`);
+  const sub = (p) => (!listed(p) ? '' : `<div class="bzsub${devs.open(playerKey(p)) ? ' open' : ''}" data-bzsub="${esc(playerKey(p))}"><div>${
+    p.c.slice().sort((x, y) => x.at - y.at).map((c, i, all) => `<p class="bzdev">${devs.row(p, c, deviceNames(all)[i])}</p>`).join('')}</div></div>`);
+  const one = (p) => `<span title="${esc(p.name)}">${pings || extra || many(p)
+    ? `<em>${esc(label(p.name))}</em>${count(p)}${pings && !many(p) ? pingHtml(p.rtt) : ''}${extra ? extra(p) : ''}` : esc(label(p.name))}</span>${sub(p)}`;
+  const row = (pair) => `<div class="bzcols${pings ? ' pings' : ''}${all.length === 1 ? ' one' : ''}">${pair.map(([t, ps]) => `<b title="${esc(t)}">${esc(t)}</b><div>${
+    ps.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0)).map(one).join('')}</div>`).join('')}</div>`;
   return `<div class="bzteams">${rows.map(row).join('')}</div>`;
+}
+/** What to call each of a player's devices (in the order given): its
+    system, "iPhone", numbered when two share one ("Mac 1", "Mac 2"). */
+export function deviceNames(list) {
+  const os = list.map((c) => c.d || 'Device');
+  const seen = {};
+  return os.map((o) => (os.filter((x) => x === o).length > 1 ? `${o} ${(seen[o] = (seen[o] || 0) + 1)}` : o));
+}
+/** Opens or closes one player's devices where they are, so the list slides
+    (a redraw would only show it already open or shut). Returns whether open. */
+export function devsToggle(root, key) {
+  const sub = [...root.querySelectorAll('[data-bzsub]')].find((x) => x.dataset.bzsub === key);
+  const open = sub ? !sub.classList.contains('open') : false;
+  if (sub) sub.classList.toggle('open', open);
+  for (const b of root.querySelectorAll('[data-bzdevs]')) if (b.dataset.bzdevs === key) b.setAttribute('aria-expanded', String(open));
+  return open;
 }
 /** A player's round trip to the room, as the room last measured it (the
     figure its lag equalizing uses): small beside a name, coloured once it

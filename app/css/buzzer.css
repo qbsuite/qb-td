@@ -458,12 +458,41 @@ div.bzscore { cursor: default; }
   .bzp.bznofocus .bzbtn kbd { opacity: .55; text-decoration: line-through; text-decoration-thickness: 2px; }
 }
 
-/* ---------- 12/11: a player waiting to be let in (buzzer_read.js askHtml) ---------- */
-.bz-card .bzask { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); }
-.bz-card .bzaskhead { font-size: 12px; color: var(--muted); }
-.bz-card .bzaskrow { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-.bz-card .bzaskrow b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bz-card .bzaskrow button { flex: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 600; }
+/* ---------- 12/13: a player in on more than one device: "(2)" where the ping goes, opening to each device ---------- */
+/* the count reads like a ping (its colour, size and column), with a chevron */
+.bzdevs { flex: none; margin-left: auto; font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); opacity: .75; }
+button.bzdevs { display: inline-flex; align-items: center; gap: 4px; padding: 0 3px; margin-right: -3px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 11px; color: var(--muted); cursor: pointer; }
+button.bzdevs::after { content: ''; width: 4px; height: 4px; border-right: 1.2px solid currentColor; border-bottom: 1.2px solid currentColor; transform: translateY(-1px) rotate(45deg); transition: transform .2s ease; }
+button.bzdevs[aria-expanded="true"]::after { transform: translateY(1px) rotate(-135deg); }
+button.bzdevs:hover, button.bzdevs:focus-visible, button.bzdevs[aria-expanded="true"] { opacity: 1; }
+button.bzdevs:hover, button.bzdevs:focus-visible { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+/* its highlight reaches past the line's end: the line doesn't clip (the name cuts itself short) */
+.bzcols span:has(> .bzdevs) { overflow: visible; }
+/* the devices slide down under the name (closed: no height, and the column's gap taken back) */
+.bzcols .bzsub { display: grid; grid-template-rows: 0fr; align-self: start; gap: 0; padding: 0; margin-top: -5px; opacity: 0; transition: grid-template-rows .2s ease, margin-top .2s ease, opacity .2s ease; }
+.bzcols .bzsub.open { grid-template-rows: 1fr; margin-top: -2px; opacity: 1; }
+.bzcols .bzsub > div { display: grid; gap: 3px; min-height: 0; overflow: hidden; padding: 0; }
+/* a device: its name, then its ping in the column the other pings are in */
+.bzcols .bzdev { position: relative; display: flex; align-items: baseline; gap: 4px; min-width: 0; margin: 0; padding-left: 7px; font-size: 11px; color: var(--muted); text-align: left; }
+.bzcols .bzdev::before { content: ''; position: absolute; left: 1px; top: 1px; bottom: 1px; border-left: 1px solid var(--line); }
+.bzcols .bzdev span.bzdevname { display: block; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bzcols .bzdev .bzping { margin-left: auto; }
+.bzcols .bzdev .bzkick { visibility: hidden; }
+.bzcols .bzdev:hover .bzkick, .bzcols .bzdev .bzkick:focus-visible { visibility: visible; }
+/* on the card, a × shows at the end of its line on hover, in its ping's
+   place, rather than keeping a place of its own: the columns are narrow, and this way every
+   ping, a player's or a device's, ends at the column's edge */
+.bz-card .bzcols span:has(> .bzkick), .bz-card .bzcols .bzdev { position: relative; }
+.bz-card .bzcols .bzkick { position: absolute; right: 0; top: 50%; transform: translateY(-50%); margin: 0; }
+/* the ping steps aside for it */
+.bz-card .bzcols span:has(> .bzkick):hover > .bzping, .bz-card .bzcols span:has(> .bzkick:focus-visible) > .bzping,
+.bz-card .bzcols .bzdev:hover > .bzping, .bz-card .bzcols .bzdev:has(> .bzkick:focus-visible) > .bzping { visibility: hidden; }
+/* a player with a count: that is where the count is, so the × (every
+   device of theirs) shows just after the name instead, and the count stays put */
+.bz-card .bzcols span:has(> .bzdevs) > .bzkick { position: static; transform: none; order: 1; display: none; }
+.bz-card .bzcols span:has(> .bzdevs) > .bzdevs { order: 2; }
+.bz-card .bzcols span:has(> .bzdevs):hover > .bzkick, .bz-card .bzcols span:has(> .bzdevs) > .bzkick:focus-visible { display: block; }
+@media (prefers-reduced-motion: reduce) { .bzcols .bzsub, button.bzdevs::after { transition: none; } }
 
 /* ---------- 12/12: time after the first buzz; the moderator removes players; the next game here ---------- */
 .bzafter { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
