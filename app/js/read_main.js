@@ -39,7 +39,7 @@ import { tbBridge } from './tb_bridge.js';
 import { scoreLive } from './live_client.js';
 import { shareGame, shareKey, unseal, peerColor, colorsFor, pageId, deviceName, sealDevice, unsealDevice, browserTag } from './share.js';
 import { deviceId } from './buzzer_client.js';
-import { gameRows, applyRows, storeFromRows } from './share_modaq.js';
+import { gameRows, applyRows, storeFromRows, mergeGameRow } from './share_modaq.js';
 import { reaction, when, comparer, runInAction } from 'mobx';
 import { liveRows, livePlayers } from '../engine/scoresheet.js';
 import { protestReport } from './protests.js';
@@ -240,7 +240,8 @@ function mountMODAQ(id, meta, isNew) {
     localStorage.setItem(metaKey(store, id), JSON.stringify(meta));
   }
   tbBridge.noteReached = (n) => {
-    if (typeof meta.reached !== 'number' || !Number.isInteger(n) || meta.reached >= n) return;
+    // (the TD looking in, read-only, browses: that isn't how far play has got)
+    if (watching || typeof meta.reached !== 'number' || !Number.isInteger(n) || meta.reached >= n) return;
     meta.reached = n;
     localStorage.setItem(metaKey(store, id), JSON.stringify(meta));
   };
@@ -493,15 +494,19 @@ function showEndCue(on) {
   // marks aria-describedby="Export"), so MODAQ redrawing it keeps it
   document.body.classList.toggle('qbtd-exportnow', on);
 }
-// The game's live score as it stands: the question is the furthest any
-// of its pages is on
+// The game's live score as it stands: the question is the furthest the
+// game has got (meta.reached, or any of its pages is on), not the one on
+// the screen, so a moderator going back to fix an earlier question leaves
+// the live sheet whole (feedback 12/12: it cut back to that question, its
+// bonus shown as not judged yet)
 function scoreFrame(meta) {
   const app = tbBridge.appState;
   if (!app) return null;
   const score = app.game.finalScore;
   const names = app.game.teamNames;
   if (!Array.isArray(score) || score.length < 2) return null;
-  const n = Math.max(app.uiState.cycleIndex + 1, ...peerList.map((x) => Number(x.q) || 0));
+  const n = Math.min(app.game.cycles.length, Math.max(typeof meta.reached === 'number' ? meta.reached : 0,
+    watching ? 0 : app.uiState.cycleIndex + 1, ...peerList.filter((x) => !x.ro).map((x) => Number(x.q) || 0)));
   const of = app.game.gameFormat.regulationTossupCount;
   // MODAQ's teams are the game's two, in either order
   const ia = Array.isArray(names) && names[1] === meta.a ? 1 : 0;
@@ -516,6 +521,12 @@ function scoreFrame(meta) {
   return { round: meta.round, a: meta.a, b: meta.b, sa: score[ia], sb: score[1 - ia], tu: n, of, ...(sh ? { sh } : {}), ...(sh && pl ? { pl } : {}) };
 }
 let sendScore = () => {};
+// A score waiting for this page's copy of the game to be in step with the
+// room's (share.js ready): after a load or a rejoin, until the room's
+// newer rows are in; after a change, until the room has stamped it. A copy
+// behind the others never sends its score (12/12: a laptop that fell
+// behind showed 320-310 on the public page while the game stood 350-350).
+let scoreOwed = false;
 function watchScore(id, meta) {
   openLink(meta.rt);
   let wait = null;
@@ -523,10 +534,13 @@ function watchScore(id, meta) {
     clearTimeout(wait);
     wait = null;
     if (!link || meta.fin || testKey || watching) return;
+    if (!share || !share.ready()) { scoreOwed = true; return; }
+    scoreOwed = false;
     const f = scoreFrame(meta);
-    if (f) link.score(f);
+    if (f) link.score({ ...f, s: share.stamp() });
   };
-  linkOn.live = () => { if (share) share.live(); if (tbBridge.appState) sendScore(); };
+  // (re)joined: the score goes again once the page has caught up
+  linkOn.live = () => { scoreOwed = true; if (share) share.live(); };
   tbBridge.onScore = (x) => {
     // the score and the question reached, kept with the game for the room
     // page's list of saved games (renderSaved), in the game's a/b order
@@ -605,7 +619,9 @@ async function startShare(id, meta) {
   let seen = {};
   try { seen = JSON.parse(localStorage.getItem(shareSeenKey(store, id))) || {}; } catch (e) { seen = {}; }
   share = shareGame({
-    gid: id, key, seen, device, browser: myBrowser, readOnly: () => watching,
+    gid: id, key, seen, device, browser: myBrowser, readOnly: () => watching, merge: mergeGameRow,
+    onReady: () => { if (scoreOwed && tbBridge.appState) sendScore(); },
+    onOwed: () => { scoreOwed = true; },
     send: (obj) => (link ? link.send(obj) : false),
     read: () => gameRows(app, meta),
     apply: (rows) => {
@@ -624,7 +640,7 @@ async function startShare(id, meta) {
     onPeers: (list) => {
       peerList = list;
       for (const p of list) if (!arrivals.includes(p.id)) arrivals.push(p.id);
-      for (const p of list) if (tbBridge.noteReached && Number.isInteger(p.q)) tbBridge.noteReached(p.q);
+      for (const p of list) if (!p.ro && tbBridge.noteReached && Number.isInteger(p.q)) tbBridge.noteReached(p.q);
       renderPeers();
       follow();
       // their devices' names, opened once each
@@ -691,6 +707,7 @@ function startWatching(app) {
     bar.classList.toggle('editing', edit);
     document.body.classList.toggle('watching', !edit);
     show();
+    if (share) share.here(true); // (the room counts an editor, not the TD looking in)
     if (edit) { if (share) share.check(); } else follow();
   };
   $('modero').onclick = () => mode(false);
@@ -843,6 +860,16 @@ $('peers').onclick = async (e) => {
 // A game this device doesn't have, from the room: { meta, store } once its
 // rows are in, or null (no live room, not this room's game, no answer).
 // Joining leaves the socket open for the game's own sharing.
+// the question after the last one with anything marked (a buzz or a bonus), from a game's rows
+function lastMarked(rows) {
+  let last = 0;
+  for (const r of rows) {
+    const mm = /^c(\d+)$/.exec(r.k);
+    if (!mm || !r.text) continue;
+    try { const c = JSON.parse(r.text); if (c.correctBuzz || (c.wrongBuzzes && c.wrongBuzzes.length) || c.bonusAnswer) last = Math.max(last, Number(mm[1]) + 1); } catch (e) { /* skip */ }
+  }
+  return last;
+}
 async function fetchShared(id) {
   if (!state || !state.rt) return null;
   const key = await shareKey(secret, id);
@@ -858,9 +885,14 @@ async function fetchShared(id) {
       if (m.t === 'g.no' && m.g === id) { finish(null); return; }
       if (m.t !== 'g.doc' || m.g !== id) return;
       const rows = await Promise.all((m.rows || []).map(async (r) => ({ k: r.k, text: await unseal(key, r.k, r.v) })));
-      const q = Math.max(1, ...(m.peers || []).map((x) => Number(x.q) || 0));
+      // how far the game has got: its other pages (not the TD looking in),
+      // the room's last score (tu), its last question with anything marked;
+      // it opens where the others are, else (taking it over) that far
+      const others = (m.peers || []).filter((x) => !x.ro).map((x) => Number(x.q) || 0).filter((x) => x > 0);
+      const reached = Math.max(1, Number(m.tu) || 0, lastMarked(rows), ...others);
+      const q = others.length ? Math.max(...others) : reached;
       const got = storeFromRows(rows.filter((r) => r.text !== null), q);
-      finish(got && { ...got, q });
+      finish(got && { ...got, q, reached });
     };
     linkOn.live();
   });
@@ -940,7 +972,11 @@ function listShared() {
   linkOn.live = ask;
   ask();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !gid) ask(); });
+  // asked again now and then while shown: who is in a game changes without
+  // anything happening in the room (a laptop's lid shut, a tab gone quiet)
+  setInterval(() => { if (document.visibilityState === 'visible' && !gid) ask(); }, LIST_EVERY_MS);
 }
+const LIST_EVERY_MS = 20000;
 
 /* ---------- schedule defaults (bare-link path) ---------- */
 
@@ -1116,10 +1152,24 @@ function renderRoundWarn() {
 // The selected round's saved games, each with Continue: this device's
 // (newest first), then the room's upload unless a game here is that upload
 // unchanged (read_core savedGames). While there are any they stand in for
-// the team pick; Start a new game brings it back, Back returns.
+// the team pick; Start a new game brings it back, Back returns. While a
+// laptop (or another tab) has one of the round's unfinished games open,
+// that is the round's game, first: no Start a new game, and no other
+// unfinished copy (an upload partway, a game left on this laptop) to go on
+// with, so a room never has two games of a round at once (12/12: two copies
+// sent the public page two scores). Finished games stay (reopened, they are
+// corrections, not live). The room page's list follows along, so the
+// choice comes back once they leave.
 let startingNew = false;
+const BUSY_GRACE_MS = 45000;
 function renderSaved() {
-  const rows = savedGames(deviceMetas(), state.games, selectedRound, { uploads: !testKey, shared: sharedGames });
+  const all = savedGames(deviceMetas(), state.games, selectedRound, { uploads: !testKey, shared: sharedGames });
+  // (or another laptop's, changed within BUSY_GRACE_MS: that laptop may be
+  // reconnecting; this laptop's own the moderator has just left, by choice)
+  const open = (r) => !r.final && (r.eds > 0 || (r.src === 'shared' && r.updated && Date.now() - r.updated < BUSY_GRACE_MS));
+  const busy = all.some(open);
+  const rows = busy ? [...all.filter(open), ...all.filter((r) => r.final)] : all;
+  if (busy) startingNew = false;
   const show = rows.length > 0 && !startingNew;
   $('savedgames').hidden = !show;
   $('starters').hidden = show;
@@ -1161,11 +1211,11 @@ function renderSaved() {
       <span class="state">${r.src === 'device' || (r.src === 'shared' && typeof r.clean === 'boolean') ? `<span class="${r.clean ? 'muted' : 'notout'}">${r.clean ? 'Exported' : 'Not exported'}</span>` : ''}${
         whoHtml(r) ? `<span class="who">${whoHtml(r)}</span>` : ''}</span>
       <span class="go"><button class="${i ? '' : 'primary'}" data-cont="${i}">Continue</button></span></div>`).join('')}</div>
-    <div class="row"><button class="linkbtn" id="startnew">Start a new game</button></div>`;
+    ${busy ? '' : '<div class="row"><button class="linkbtn" id="startnew">Start a new game</button></div>'}`;
   $('savedgames').querySelectorAll('[data-cont]').forEach((b) => {
     b.onclick = () => continueGame(rows[Number(b.dataset.cont)], b);
   });
-  $('startnew').onclick = () => { startingNew = true; applySchedDefault(); };
+  if (!busy) $('startnew').onclick = () => { startingNew = true; applySchedDefault(); };
 }
 $('backsaved').onclick = () => { startingNew = false; applySchedDefault(); };
 
@@ -1493,7 +1543,7 @@ async function boot() {
       const got = await fetchShared(gid).catch(() => null);
       if (got) {
         // how far it has got: where its other pages are
-        meta = { ...got.meta, rt: state.rt, ...(got.meta.fin ? {} : { reached: got.q }) };
+        meta = { ...got.meta, rt: state.rt, ...(got.meta.fin ? {} : { reached: got.reached }) };
         localStorage.setItem(gameKey(store, gid), got.store);
         localStorage.setItem(metaKey(store, gid), JSON.stringify(meta));
         say('');

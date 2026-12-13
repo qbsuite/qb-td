@@ -12,7 +12,9 @@
 // goes to their question; a page that left and came back catches up; a
 // laptop new to the game gets it from the room; a mark made from a menu
 // opened before the other page's change still counts; the TD opens a room's
-// game from the Live Hub, read-only or editing.
+// game from the Live Hub, read-only or editing; the live score a viewer
+// sees comes only from a page in step (a laptop back with an older copy
+// never sends its old score: 12/12, 350-350 <-> 320-310).
 import { openChrome, until } from './cdp_lib.mjs';
 import { call, d1exec } from './e2e_lib.js';
 
@@ -45,7 +47,7 @@ if (r.status !== 200) throw new Error(JSON.stringify(r.body));
 const ADMIN = r.body.admin_secret;
 const ADM = '/a/' + ADMIN;
 const rooms_ = [];
-for (const n of ['Room 1', 'Room 2']) rooms_.push((await call(ADM + '/buckets', { method: 'POST', json: { room_name: n } })).body);
+for (const n of ['Room 1', 'Room 2', 'Room 3']) rooms_.push((await call(ADM + '/buckets', { method: 'POST', json: { room_name: n } })).body);
 await call(ADM + '/roster?name=roster.qbj', { method: 'POST', body: JSON.stringify({ version: '2.1.1', objects: [{ type: 'Tournament', name: 'T', registrations: TEAMS.map(regOf) }] }) });
 for (const n of [1, 2]) await call(`${ADM}/packet?round=${n}&name=${enc('Round ' + n + '.json')}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packetOf(n) });
 await call(`${ADM}/tiebreakers?name=tb.json`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: POOL });
@@ -53,6 +55,16 @@ await call(ADM, { method: 'POST', json: { current_round: 1, settings: { autoAdva
 await call(ADM + '/start', { method: 'POST' });
 await call(ADM, { method: 'POST', json: { published: true } });
 const rooms = rooms_;
+// a viewer of the tournament's live room, as the public page is: every score it hears
+const heard = [];
+{
+  const pubState = (await call('/pub/' + slug)).body;
+  const vw = new WebSocket(`${BZ}/t/${slug}/live?token=${enc(pubState.rt.token)}`);
+  vw.onmessage = (e) => { if (e.data !== 'hb') { const m = JSON.parse(e.data); if (m.t === 'score') heard.push(m); } };
+  await new Promise((res, rej) => { vw.onopen = res; vw.onerror = () => rej(new Error('viewer refused')); });
+  setInterval(() => { try { vw.send('hb'); } catch (e) { /* closed */ } }, 5000).unref();
+}
+const scoresOf = (i) => heard.filter((m) => m.room === rooms[i].id).map((m) => `${m.a} ${m.sa}-${m.sb} ${m.b}`);
 const room = (i) => `${PAGES}/read.html?b=${rooms[i].secret}&server=${enc(BASE)}&buzzerws=${enc(BZ)}&live=off`;
 const seed = { rooms };
 
@@ -125,6 +137,9 @@ async function tabOf(t) {
 }
 
 const A = helpers(await openChrome()), B = helpers(await openChrome()), C = helpers(await openChrome());
+// a room page offers a new game once nobody has the round's game open (or
+// changed it within the last 45 s): the round's earlier game here waits that out
+const offersNew = (t) => t.waitJs(`document.querySelector('#savedgames').hidden || !!document.querySelector('#startnew')`, 'Start a new game offered', 75000);
 const mod = (t) => t.waitJs(`document.body.classList.contains('reading') && !!document.querySelector('#modaq .ms-CommandBar')`, 'MODAQ', 20000);
 const log = (...x) => console.log(...x);
 try {
@@ -195,9 +210,15 @@ try {
   await A.next(); await sleep(300);
   await A.buzz(4, 'Delta P2', 'wrong');
   await sleep(500);
+  await until(() => scoresOf(1).at(-1) === 'Gamma 10--5 Delta', 'the viewer hears the neg', 5000).catch(() => {});
+  ok('a viewer hears each mark: 10-0, then the neg', scoresOf(1).includes('Gamma 10-0 Delta') && scoresOf(1).at(-1) === 'Gamma 10--5 Delta', scoresOf(1));
+  const fromNeg = heard.length;
   await B.goto(gameUrl); await mod(B);
   await until(async () => (await B.score()) === (await A.score()), 'B catches up', 6000).catch(() => {});
   ok('B, back by its link, has what A did meanwhile', (await B.score()) === (await A.score()) && (await A.score()) === 'Gamma: 10, Delta: -5', [await A.score(), await B.score()]);
+  await sleep(1500);
+  const sinceNeg = heard.slice(fromNeg).filter((m) => m.room === rooms[1].id).map((m) => `${m.sa}-${m.sb}`);
+  ok('B, back with its older copy (10-0), never sent its old score; the viewer still has 10--5', !sinceNeg.includes('10-0') && scoresOf(1).at(-1) === 'Gamma 10--5 Delta', sinceNeg);
 
   // A presses B's chip: goes to B's question
   await until(async () => (await A.peers()).endsWith('Q1'), 'A sees B on Q1', 5000).catch(() => {});
@@ -227,6 +248,7 @@ try {
     await sleep(300);
     await A.goto(room(0));
     await A.waitJs(`!document.querySelector('#teamrow').hidden && document.querySelector('#teama').options.length > 1`, 'A teams');
+    await offersNew(A);
     await A.js(`(() => { if (!document.querySelector('#savedgames').hidden) document.querySelector('#startnew').click(); const a = document.querySelector('#teama'), b = document.querySelector('#teamb'); a.value = 'Beta'; a.onchange(); b.value = 'Gamma'; b.onchange(); return true; })()`);
     await A.click('#start'); await mod(A);
     const link = await A.js('location.href');
@@ -258,6 +280,7 @@ try {
     await sleep(300);
     await A.goto(room(1));
     await A.waitJs(`!document.querySelector('#teamrow').hidden && document.querySelector('#teama').options.length > 1`, 'A teams');
+    await offersNew(A);
     await A.js(`(() => { if (!document.querySelector('#savedgames').hidden) document.querySelector('#startnew').click(); const a = document.querySelector('#teama'), b = document.querySelector('#teamb'); a.value = 'Delta'; a.onchange(); b.value = 'Alpha'; b.onchange(); return true; })()`);
     await A.click('#start'); await mod(A);
     await A.buzz(4, 'Delta P1', 'correct');
@@ -312,6 +335,7 @@ try {
 
   await A.goto(room(0));
   await A.waitJs(`!document.querySelector('#teamrow').hidden && document.querySelector('#teama').options.length > 1`, 'A teams');
+  await offersNew(A);
   await A.js(`(() => { if (!document.querySelector('#savedgames').hidden) document.querySelector('#startnew').click(); const a = document.querySelector('#teama'), b = document.querySelector('#teamb'); a.value = 'Alpha'; a.onchange(); b.value = 'Delta'; b.onchange(); return true; })()`);
   await A.click('#start'); await mod(A);
   const url = await A.js('location.href');
@@ -329,11 +353,94 @@ try {
   await sleep(1200);
   ok('B\'s mark from that menu counts, beside A\'s neg', (await B.score()) === 'Alpha: 15, Delta: -5', await B.score());
   ok('and A has both', (await A.score()) === 'Alpha: 15, Delta: -5', await A.score());
+  await until(() => scoresOf(0).at(-1) === 'Alpha 15--5 Delta', 'the viewer', 5000).catch(() => {});
+  ok('the viewer ends with both marks too', scoresOf(0).at(-1) === 'Alpha 15--5 Delta', scoresOf(0).slice(-4));
+  // the moderator goes on to question 3, then back to 2 to fix it: the live
+  // sheet stays at question 3, whole (feedback 12/12)
+  await A.next(); await sleep(300);
+  await A.buzz(4, 'Delta P2', 'wrong');
+  await A.next(); await sleep(800);
+  const lastOf = () => heard.filter((m) => m.room === rooms[0].id).at(-1);
+  await A.js(`[...document.querySelectorAll('#modaq button')].find((b) => b.textContent.includes('Previous')).click(), true`); await sleep(300);
+  const before3 = heard.length;
+  await A.buzz(10, 'Alpha P1', 'correct');
+  await until(() => heard.length > before3 && lastOf().sa > 15, 'the fix heard', 5000).catch(() => {});
+  const fix = lastOf();
+  ok('a fix on question 2 with the game on 3: the live frame says 3, its sheet all three questions', fix && fix.sa > 15 && fix.tu === 3 && fix.sh && fix.sh.length === 3
+    && fix.sh[1][3] !== null && !fix.sh[1][3].includes('?'), fix && { tu: fix.tu, rows: fix.sh && fix.sh.map((r) => r.slice(0, 5)) });
   log('errors', A.errors.slice(0, 3), B.errors.slice(0, 3));
+  }
+
+  // 12/12: the score going back. B's tab is frozen by the browser (as
+  // Chrome freezes a background tab) past the room's 20 s quiet limit while
+  // A marks on; B wakes and marks a question. B's copy must not take the
+  // public score back, nor its mark wipe A's.
+  {
+    for (const t of [A, B, C]) await t.goto('about:blank');
+    await sleep(300);
+    await A.goto(room(2));
+    await A.waitJs(`!document.querySelector('#teamrow').hidden && document.querySelector('#teama').options.length > 1`, 'A teams');
+    await A.js(`(() => { const a = document.querySelector('#teama'), b = document.querySelector('#teamb'); a.value = 'Alpha'; a.onchange(); b.value = 'Beta'; b.onchange(); return true; })()`);
+    await A.click('#start'); await mod(A);
+    const url = await A.js('location.href');
+    await B.goto(url); await mod(B);
+    await until(async () => (await A.peers()) && (await B.peers()), 'peers', 8000);
+    await A.buzz(3, 'Alpha P1', 'correct');
+    await until(async () => (await B.score()) === (await A.score()), 'B has Q1', 5000);
+    const room3 = () => heard.filter((m) => m.room === rooms[2].id);
+    await B.S('Page.setWebLifecycleState', { state: 'frozen' });
+    const frozenAt = Date.now();
+    for (const [w, who] of [[4, 'Beta P1'], [5, 'Alpha P2'], [6, 'Beta P2']]) {
+      await A.next(); await sleep(300);
+      await A.buzz(w, who, 'correct');
+    }
+    await sleep(Math.max(0, 23000 - (Date.now() - frozenAt))); // past the room's 20 s
+    const real = await A.score();
+    await until(() => room3().length && `Alpha: ${room3().at(-1).sa}, Beta: ${room3().at(-1).sb}` === real, 'the viewer has A\'s score', 5000).catch(() => {});
+    ok('frozen B: the viewer follows A', `Alpha: ${room3().at(-1).sa}, Beta: ${room3().at(-1).sb}` === real, [real, room3().at(-1)]);
+    const from = heard.length;
+    // the scorekeeper comes back to the tab: it runs again and is shown
+    await B.S('Page.setWebLifecycleState', { state: 'active' });
+    await B.S('Page.bringToFront');
+    // B, still on question 1, negs it before Alpha's buzz, at once (the
+    // menu's items pressed by name: a tab just woken draws the menu off its
+    // word in headless Chrome)
+    await B.mouse(`#modaq span[data-index="1"]`);
+    await B.waitJs(`!!document.querySelector('.ms-ContextualMenu')`, 'B menu', 5000);
+    const press = (t) => B.waitJs(`(() => { const b = [...document.querySelectorAll('.ms-ContextualMenu .ms-ContextualMenu-link')].filter((x) => (x.querySelector('.ms-ContextualMenu-itemText') || {}).textContent === ${q('X')}.replace('X', ${q(t)})).pop(); if (!b) return false; b.click(); return true; })()`, 'menu ' + t, 5000);
+    await press('Beta P3'); await sleep(300);
+    await press('Wrong ✗'); await sleep(300);
+    await sleep(4000);
+    const after = heard.slice(from).filter((m) => m.room === rooms[2].id).map((m) => [m.sa, m.sb]);
+    const [ra, rb] = real.match(/-?\d+/g).map(Number);
+    ok('B wakes and marks: no score from its old copy reaches the viewer (neither team goes back)',
+      after.length > 0 && after.every(([x, y]) => x >= ra && y >= rb - 5), { real, after });
+    await until(async () => (await A.score()) === (await B.score()), 'the two agree', 8000).catch(() => {});
+    ok('and both laptops end with A\'s three marks and B\'s neg', (await A.score()) === `Alpha: ${ra}, Beta: ${rb - 5}` && (await B.score()) === (await A.score()), [await A.score(), await B.score()]);
+    // one game a round in a room: while A and B have it open, another
+    // laptop's room page offers only joining it; once they leave, a new game
+    const gid3 = new URL(url).searchParams.get('g');
+    const r3 = JSON.parse(await A.ls(`qbtdMeta:${rooms[2].secret}:${gid3}`)).round;
+    await C.goto(room(2));
+    await C.waitJs(`!!document.querySelector('#roundrows [data-round="${r3}"]')`, 'C rounds', 10000);
+    await C.js(`document.querySelector('#roundrows [data-round="${r3}"]').click(), true`);
+    await C.waitJs(`document.querySelector('#savedgames').innerText.includes('Anonymous')`, 'C list', 10000);
+    const listC = () => C.js(`({ rows: [...document.querySelectorAll('#savedgames .srow')].map((r) => r.querySelector('.src').textContent.trim()), startnew: !!document.querySelector('#startnew'), start: !document.querySelector('#start').hidden })`);
+    const busyList = await listC();
+    ok('the round\'s game open on two laptops: a third laptop\'s room page has only Continue (no Start a new game)', JSON.stringify(busyList) === JSON.stringify({ rows: ['Another laptop'], startnew: false, start: false }), busyList);
+    await A.goto('about:blank'); await B.goto('about:blank');
+    await until(async () => (await listC()).startnew, 'the list follows', 75000).catch(() => {});
+    ok('once both leave (and 45 s after the game last changed), Start a new game comes back', (await listC()).startnew, await listC());
+    // a laptop taking the game over with nobody else on it opens where the
+    // game had got (question 4), not on question 1
+    await C.goto(url); await mod(C);
+    await until(async () => (await C.at()) === 4, 'C on question 4', 6000).catch(() => {});
+    ok('a laptop taking over a game nobody has open opens on the question the game had reached', (await C.at()) === 4, await C.at());
   }
 } catch (e) {
   fail++;
   console.log('  FAIL crashed: ' + e.message);
+  try { console.log('  page errors', JSON.stringify([A.errors.slice(0, 3), B.errors.slice(0, 3), C.errors.slice(0, 3)]).slice(0, 1500)); } catch (x) { /* */ }
 } finally {
   A.close(); B.close(); C.close();
   console.log(`e2e_share: ${pass} passed, ${fail} failed`);

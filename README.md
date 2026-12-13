@@ -1708,8 +1708,56 @@ hold one WebSocket to it (app/js/live_client.js).
   number and passes it to the game's other pages; the highest stamp
   wins, a page waiting on its own row's stamp skips older ones from
   others, and a page that was offline sends what it changed meanwhile when
-  it rejoins. A question's events go into MODAQ's Cycle in place, so a
-  menu open on it still marks the game. Rows sent live only in the room's
+  it rejoins (a change sent just as its connection died too). A question's
+  events go into MODAQ's Cycle in place, so a menu open on it still marks
+  the game.
+  Pages out of step (12/12: a laptop behind by a question and a bonus
+  flipped the public score between 350-350 and 320-310): each change
+  says which of the room's rows it was made on, and one made on a row
+  another page has changed since comes back to be merged
+  (share_modaq.js `mergeGameRow`: a question's outcome, its buzzes, bonus
+  and throw-outs, is one thing, so two laptops crediting different teams
+  end with one laptop's whole outcome, never one's buzz and the other's
+  bonus; parts of the same bonus marked on each merge; subs, joins and
+  protests merge as sets; the packet row is never mixed), so a page
+  behind can't wipe out what the others marked. A reload remembers, for
+  each row, the room's row its copy was made on (and that row's text
+  where it has changed it since), so a mark made offline merges with the
+  other laptop's instead of one replacing the other. Rows go
+  to every page on the game, a quiet one too (a tab the browser slowed or
+  froze is no longer counted as here, but still has the game open). A
+  page checks its copy against the room's (`g.sync`) after each join,
+  every minute while others are on the game, and when it is shown again,
+  and takes what it missed; a row that wouldn't go into its game is taken
+  again at the next check. A page's live score goes out only while its
+  copy is in step (joined, its own changes stamped, nothing newer known
+  to be missing), with the latest stamp it has, and the room turns down a
+  score from a copy behind the room's (`g.stale`) rather than show it;
+  the page checks, catches up and sends it again. A room that slept has
+  lost the changes it held in memory (they are written only at a keep):
+  reading a game back from storage while pages are on it, it asks them
+  for everything (`g.lost`) and holds that game's scores until they have
+  sent it, 3 s at most, so a page that (re)joined meanwhile gets the whole
+  game and its older copy's score never shows (reproduced in
+  `tests/e2e_share.mjs`: a frozen tab took the public score from 30-30 to
+  15-0); a page sends back only the rows the room lacks (an empty keep if
+  none). A late score of a game just uploaded (another laptop that hasn't
+  heard yet, or one held during a wake) doesn't bring it back as live; a
+  page joining a game has its score held until the others have sent what
+  they held. The TD looking in (read-only) isn't counted as in a game nor
+  waited on, and its browsing doesn't move how far the game has got; a
+  laptop taking over a game opens where the others are, else where the
+  game had got. One game a round in a room: while a laptop (or a tab) has
+  one of the round's unfinished games open (heard from within 75 s: a tab
+  hidden 5 min+ beats once a minute), or one changed within 45 s, the room
+  page offers only that game (no Start a new game, no other unfinished
+  copy to go on with); the room page asks again every 20 s. The room's
+  close alarm only moves later on a page's token (one from before the
+  start carries the setup clock); the qb-td Worker sets it at Start. The minute's check costs
+  a game with two pages about 4 room requests (one message a minute a
+  page, billed at 1/20): 4 tournaments' 768 games, all with a second
+  laptop, about 3k a day of the Free plan's 100k. `tests/liveroom_inproc.mjs`
+  checks the room's side of this in-process. Rows sent live only in the room's
   memory; the game is written (one row, plus the packet's when it changed)
   when a page that changed it moves to another question, is hidden or
   left, or has held a change for 60 s, and when another page joins (a

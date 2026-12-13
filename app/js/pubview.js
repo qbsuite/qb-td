@@ -347,18 +347,30 @@ function liveScoreOf(g, round, a, b) {
   if (!s || s.round !== round.round) return null;
   if (s.a === a && s.b === b) return [s.sa, s.sb, s];
   if (s.a === b && s.b === a) return [s.sb, s.sa, s];
+  // a team renamed mid-game (the game keeps the names it began with): the
+  // other team's name says which side is which (only when the unmatched
+  // name is no team now, so a room reading another matchup by mistake
+  // isn't shown on this one)
+  const renamed = (x) => roster && !rosterTeam(x);
+  if ((s.a === a && renamed(s.b)) || (s.b === b && renamed(s.a))) return [s.sa, s.sb, s];
+  if ((s.a === b && renamed(s.b)) || (s.b === a && renamed(s.a))) return [s.sb, s.sa, s];
   return null;
 }
 
 // A game that ended before its result reached this page: its last live
 // score, as [points of a, points of b], or null.
+// It stands over a result already in (an upload made partway through: its
+// halftime score) until a state published after the game ended arrives.
 function endedScoreOf(g, round, a, b) {
   if (!endedScores.size || !a || !b || !schedule) return null;
   const room = schedule.rooms[g.room];
   const e = room && room.bucket != null ? endedScores.get(room.bucket) : null;
-  if (!e || Date.now() - e.at > ENDED_KEEP_MS || e.s.round !== round.round) return null;
+  if (!e || Date.now() - e.at > ENDED_KEEP_MS || e.s.round !== round.round || heldAt > e.at) return null;
   if (e.s.a === a && e.s.b === b) return [e.s.sa, e.s.sb];
   if (e.s.a === b && e.s.b === a) return [e.s.sb, e.s.sa];
+  const renamed = (x) => roster && !rosterTeam(x); // (one team renamed meanwhile)
+  if ((e.s.a === a && renamed(e.s.b)) || (e.s.b === b && renamed(e.s.a))) return [e.s.sa, e.s.sb];
+  if ((e.s.a === b && renamed(e.s.b)) || (e.s.b === a && renamed(e.s.a))) return [e.s.sb, e.s.sa];
   return null;
 }
 
@@ -369,7 +381,7 @@ function gameLines(g, round, results, short = false) {
   const m = a && b && g.a.team && g.b.team ? resultFor(results, round, a, b) : null;
   const lv = liveScoreOf(g, round, a, b);
   if (lv) return liveLines(g, a, b, lv, short);
-  const ended = m ? null : endedScoreOf(g, round, a, b);
+  const ended = endedScoreOf(g, round, a, b);
   if (ended) {
     const [pa, pb] = ended;
     return [lineHtml(g.a, a, pa, pa > pb, pa < pb, { short }), lineHtml(g.b, b, pb, pb > pa, pb < pa, { short })];
@@ -528,13 +540,13 @@ function renderTeamView(box, team) {
         const opp = slotText(oppSlot);
         const room = roomName(g);
         const lv = liveScoreOf(g, round, slotText(g.a), slotText(g.b));
-        const m = !lv && g.a && g.a.team && g.b && g.b.team ? resultFor(results, round, g.a.team, g.b.team) : null;
+        const ended = !lv ? endedScoreOf(g, round, slotText(g.a), slotText(g.b)) : null;
+        const m = !lv && !ended && g.a && g.a.team && g.b && g.b.team ? resultFor(results, round, g.a.team, g.b.team) : null;
         let result = '<span class="muted">–</span>';
         if (lv) {
           const [pa, pb] = slotText(g.a) === team ? lv : [lv[1], lv[0]];
           result = `<span class="livescore">${pa}–${pb}</span>`;
         }
-        const ended = !lv && !m ? endedScoreOf(g, round, slotText(g.a), slotText(g.b)) : null;
         if (ended) {
           const [pa, pb] = slotText(g.a) === team ? ended : [ended[1], ended[0]];
           result = pa > pb ? `<span class="wtag">W ${pa}–${pb}</span>` : `<span class="muted">${pa < pb ? 'L ' : ''}${pa}–${pb}</span>`;
@@ -2408,8 +2420,14 @@ function rosterScroll(e) {
   if (el && e.target !== document && !el.contains(e.target)) closeRosters(false);
 }
 
+// (a new token in the state, as when the tournament starts and its close
+// moves: the room is joined again with it, not left on the old one)
+let liveToken = null;
 function ensureLive() {
-  if (liveStop || !state || !state.rt || usingStaticData() || usingArchive()) return;
+  if (!state || !state.rt || usingStaticData() || usingArchive()) return;
+  if (liveStop && liveToken === state.rt.token) return;
+  if (liveStop) liveStop();
+  liveToken = state.rt.token;
   liveStop = watchLive({ slug, rt: state.rt, role: 'viewer', on: onLive });
 }
 

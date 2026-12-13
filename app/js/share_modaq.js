@@ -12,6 +12,7 @@ import { Cycle } from 'modaq/src/state/Cycle.js';
 import { PacketState, Tossup, Bonus } from 'modaq/src/state/PacketState.js';
 import { Player } from 'modaq/src/state/TeamState.js';
 import { getUpgradedFormatVersion } from 'modaq/src/state/GameFormats.js';
+import { merge3 } from './share.js';
 
 // the meta fields every page of a game shares (clean: the stats have it as
 // it stands, so each laptop's room page says Exported alike); the rest
@@ -50,6 +51,9 @@ function makePacket(p) {
   return packet;
 }
 
+// questions past a game's end, by game: index -> its events
+const beyond = new WeakMap();
+
 /** Put rows from another page into this one's game. Returns what changed
     outside MODAQ: { meta: true } when the meta (or tiebreaker record) did. */
 export function applyRows(app, meta, rows) {
@@ -76,11 +80,24 @@ export function applyRows(app, meta, rows) {
         const n = Number(v.n);
         if (Number.isInteger(n) && n >= 0) {
           if (g.cycles.length > n) g.cycles.splice(n);
-          while (g.cycles.length < n) g.cycles.push(newCycle(g));
+          const kept = beyond.get(g) || new Map();
+          while (g.cycles.length < n) {
+            // a question set aside while the game was shorter comes in now
+            const was = kept.get(g.cycles.length);
+            kept.delete(g.cycles.length);
+            g.cycles.push(newCycle(g, was));
+          }
         }
       } else if (/^c\d+$/.test(k)) {
         const i = Number(k.slice(1));
-        while (g.cycles.length < i) g.cycles.push(newCycle(g));
+        // a question past the game's end (one undone: Undo after Replace
+        // cuts it, but the room keeps its row) isn't added: set aside for
+        // if the game grows to it again (its gm row says how many there are)
+        if (i >= g.cycles.length) {
+          if (!beyond.has(g)) beyond.set(g, new Map());
+          beyond.get(g).set(i, v);
+          continue;
+        }
         // in place: a menu or dialog this page has open on the question
         // holds this Cycle, and what it does next must land in the game
         const fresh = newCycle(g, v);
@@ -90,6 +107,54 @@ export function applyRows(app, meta, rows) {
     }
   });
   return { meta: metaChanged };
+}
+
+// A row this page and another both changed (share.js rebase), merged so
+// the game stays one MODAQ could have made. A question's outcome (who
+// buzzed right or wrong, its bonus, what was thrown out) is one thing: if
+// both changed it differently, this page's (the later) stands whole, never
+// a buzz from one and a bonus from the other; the same buzz with bonus
+// parts marked on each merges the parts. Subs, joins, leaves, timeouts and
+// protests merge as sets. The packet row (questions with the tiebreaker
+// record that numbers them) is never mixed: this page's. The meta, and
+// the players and format, merge key by key. Without the row it was made
+// on: this page's.
+const OUTCOME = ['correctBuzz', 'wrongBuzzes', 'bonusAnswer', 'thrownOutTossups', 'thrownOutBonuses'];
+const sameJson = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+export function mergeGameRow(rootText, mineText, theirsText, k) {
+  if (rootText === undefined || k === 'pk') return mineText;
+  let root, mine, theirs;
+  try { root = JSON.parse(rootText); mine = JSON.parse(mineText); theirs = JSON.parse(theirsText); } catch (e) { return mineText; }
+  const obj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+  if (!obj(root) || !obj(mine) || !obj(theirs)) return mineText;
+  if (!/^c\d+$/.test(k)) return JSON.stringify(merge3(root, mine, theirs));
+  const pick = (o, keys) => Object.fromEntries(keys.map((f) => [f, o[f]]));
+  const [r, m, t] = [root, mine, theirs].map((o) => pick(o, OUTCOME));
+  let outcome;
+  if (sameJson(m, r)) outcome = t;
+  else if (sameJson(t, r) || sameJson(m, t)) outcome = m;
+  else {
+    // both changed it: only bonus parts marked on each, on the same buzz and
+    // the same team's bonus, go together
+    const rest = OUTCOME.filter((f) => f !== 'bonusAnswer');
+    const sameBuzz = sameJson(pick(mine, rest), pick(theirs, rest));
+    const mb = mine.bonusAnswer, tb = theirs.bonusAnswer;
+    const parts = obj(mb) && obj(tb) && Array.isArray(mb.parts) && Array.isArray(tb.parts) && mb.parts.length === tb.parts.length;
+    // (the bonus as it was, else as MODAQ starts one: every part unmarked)
+    const rb = obj(root.bonusAnswer) && root.bonusAnswer.receivingTeamName === (mb || {}).receivingTeamName
+      && Array.isArray(root.bonusAnswer.parts) && parts && root.bonusAnswer.parts.length === mb.parts.length
+      ? root.bonusAnswer : parts ? { ...mb, correctParts: [], parts: mb.parts.map(() => ({ teamName: '', points: 0 })) } : null;
+    outcome = sameBuzz && parts && rb && mb.receivingTeamName === tb.receivingTeamName && mb.bonusIndex === tb.bonusIndex
+      ? { ...m, bonusAnswer: merge3(rb, mb, tb) }
+      : m;
+  }
+  const others = merge3(...[root, mine, theirs].map((o) => Object.fromEntries(Object.entries(o).filter(([f]) => !OUTCOME.includes(f)))));
+  const out = {};
+  for (const f of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+    const v = OUTCOME.includes(f) ? outcome[f] : others[f];
+    if (v !== undefined) out[f] = v;
+  }
+  return JSON.stringify(out);
 }
 
 // a Cycle's events (MODAQ 1.41.1 Cycle.js), all of what it saves

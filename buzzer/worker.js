@@ -294,11 +294,13 @@ export class BuzzRoom {
 
   // One alarm for the moment the tournament's links close. Set when the
   // first socket arrives and moved only if the TD's close time moved, so a
-  // room writes a row once, not per message.
+  // room writes a row once, not per message. Only ever later: a page still
+  // holding a token from before the tournament started carries the setup
+  // clock, which can end on the day itself, mid-round.
   async closeAt(closes) {
     if (!closes) return;
     if (this.closes === undefined) this.closes = (await this.ctx.storage.getAlarm()) ?? null;
-    if (this.closes === closes) return;
+    if (this.closes === closes || (this.closes && closes < this.closes)) return;
     this.closes = closes;
     await this.ctx.storage.setAlarm(closes);
   }
@@ -535,17 +537,40 @@ export class BuzzRoom {
 // format, c0, c1, ...: one per question), each encrypted by the pages with
 // a key from the room link (app/js/share.js), so the room only ever holds
 // ciphertext. The room stamps each row with a rising number s and passes
-// it on; the latest s wins.
+// it on; the latest s wins. A put made on a row another page has changed
+// since is turned back (g.ok behind) for the page to merge, so a page
+// that fell behind can't wipe out the others' marks; and a score from a
+// page whose copy is behind the room's (its frame's s, the latest row it
+// has) is turned down (g.stale) rather than shown (12/12: a laptop behind
+// by a question and a bonus flipped the public score 350-350 <-> 320-310).
+// Puts live in memory until a keep, and a room that slept has lost them:
+// reading a game back from storage while pages are on it, the room asks
+// them for everything they have (g.lost) and holds the game's scores until
+// they have sent it, COLD_MS at most, so a page that (re)joined meanwhile
+// gets the whole game and its older copy's score never shows.
 //   scorer -> room : {t:'g.join', g, p, d, v, since, q, w}   edit game g as page p on device d (its name, sealed
 //                                like a row: "Anonymous Axolotl"); v: a hash of its browser and the game, the
 //                                same in each of its tabs; rows newer than since come back
-//                    {t:'g.put', n, rows: [{k, v}], keep?}   rows changed here (keep: written at once,
-//                                a page alone on its game sending them with its keep)
-//                    {t:'g.keep', rows: [{k, s, v}]}   save the game (rows this page put since the last save)
-//                    {t:'g.here', q, w}   the question this page is on, and its word
+//                    {t:'g.put', n, rows: [{k, v, b}], keep?}   rows changed here, each made on the room's
+//                                row with s = b (keep: written at once, a page alone on its game sending
+//                                them with its keep)
+//                    {t:'g.keep', rows: [{k, s, v, o?}]}   save the game (rows this page put since the last
+//                                save; o: a row of its own, when it sends rows of others' too)
+//                    {t:'g.here', q, w, ro?}   the question this page is on, and its word (ro: read-only now; also on g.join)
+//                    {t:'g.sync', have: {k: s}}   the s this page has of each row: is it in step?
 //                    {t:'g.list'}   the room's saved games
-//   room -> scorer : {t:'g.doc', g, rows: [{k, s, v}], peers: [{id, q, w, d, v}]}
-//                    {t:'g.ok', n, rows: [{k, s}]}   {t:'g.rows', rows}   another page's rows
+//   room -> scorer : {t:'g.doc', g, rows: [{k, s, v}], peers: [{id, q, w, d, v, ro?}], tu?}   tu: how far the game has got
+//                                (ro: the TD looking in, read-only)
+//                    {t:'g.ok', n, rows: [{k, s}], behind?: [{k, s, v}], refused?: [k]}   refused: rows not taken
+//                                (a bad name, too big); behind: rows of the put made on a
+//                                row another page has changed since (not taken: the room's row, for the
+//                                page to merge its change into and send again)
+//                    {t:'g.rows', rows}   another page's rows
+//                    {t:'g.synced', g, rows, want, peers}   the answer to g.sync: the rows newer than the
+//                                page has, the keys the room has older or lost (for the page's keep), who is here
+//                    {t:'g.stale', s}   a score turned down: the page's copy is behind the room's (rows up to s)
+//                    {t:'g.lost', g, have}   the room woke without what it held in memory: keep the rows newer
+//                                than its s (have), an empty keep when none (the room holds the game's scores till then)
 //                    {t:'g.peer', id, q, w, d, v}   {t:'g.gone', id}
 //                    {t:'g.games', games: [{g, s, v, at, up, eds, who?, sc?}]}   (v: the m row; up: last saved;
 //                                who: [{d, v}] the devices on it now, a browser once; sc: its live score, else as last saved);
@@ -562,7 +587,9 @@ export class BuzzRoom {
 // socket attachment (free, and kept through hibernation); a long game's
 // sheet that won't fit the attachment's 2 KB is kept in memory instead,
 // and comes back with the next question if the room slept. A scorer whose
-// connection drops sends it all again on rejoining. Scores write no rows
+// connection drops sends it all again on rejoining, once its copy of the
+// game has caught up (a page of a shared game sends its score with s, and
+// one behind the room's copy is turned down: see Shared games). Scores write no rows
 // (shared games, below, are the room's only writes), and the room, like the
 // buzzer rooms, never hangs up on a socket itself: closing on a dead peer
 // is what kept buzzer rooms awake (billed) for minutes (11/16).
@@ -639,6 +666,8 @@ export class LiveRoom {
     this.saves = new Map(); // game id -> {at, sc}: when it was last saved, and its score then
     this.index = new Map(); // room -> {g: {s, v, at}}: its saved games' m rows
     this.last = 0;          // the latest row stamp
+    this.held = new Map();  // game id -> Map(socket -> score frame) held while the room gets back what it lost
+    this.ended = new Map(); // shared game id -> when it ended (a late score of it is turned down)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('hb', 'hb'));
   }
 
@@ -671,12 +700,9 @@ export class LiveRoom {
   // (a browser once, its name sealed; the hub has the room's key)
   liveGames(room) {
     const games = new Map();
-    const now = Date.now();
     for (const x of this.open('s')) {
       const b = this.att(x);
-      if (!b.g || b.room !== room) continue;
-      const hb = this.ctx.getWebSocketAutoResponseTimestamp(x);
-      if (hb && now - hb.getTime() >= EDITOR_QUIET_MS) continue;
+      if (!b.g || b.room !== room || !this.heard(x, EDITOR_GONE_MS)) continue;
       const e = games.get(b.g) || { g: b.g, eds: 0, who: [] };
       e.eds++;
       if ((b.d || b.v) && !e.who.some((y) => (b.v ? y.v === b.v : y.d === b.d))) e.who.push(this.whoOf(b));
@@ -711,10 +737,14 @@ export class LiveRoom {
     return true;
   }
 
-  async closeAt(closes) {
+  // A joining token's close: the alarm only ever moves later on one (a page
+  // holding a token from before the tournament started carries the setup
+  // clock, which may end on the day itself: it must not close the room).
+  // The qb-td Worker's own notice (k 'close') sets it either way.
+  async closeAt(closes, exact = false) {
     if (!closes) return;
     if (this.closes === undefined) this.closes = (await this.ctx.storage.getAlarm()) ?? null;
-    if (this.closes === closes) return;
+    if (this.closes === closes || (!exact && this.closes && closes < this.closes)) return;
     this.closes = closes;
     await this.ctx.storage.setAlarm(closes);
   }
@@ -735,6 +765,7 @@ export class LiveRoom {
     if (new URL(request.url).pathname === '/notify') {
       const b = await request.json().catch(() => ({}));
       if (b.k === 'pub') this.fan({ t: 'pub', ...(Number.isSafeInteger(b.at) && b.at > 0 ? { at: b.at } : {}) });
+      else if (b.k === 'close' && Number.isSafeInteger(b.closes) && b.closes > Date.now()) await this.closeAt(b.closes, true);
       else if (b.k === 'rev') {
         const room = int(b.room, 0, 1e9); const round = int(b.round, 0, 999);
         // an upload ends that room's live score: the result is in the stats now
@@ -758,26 +789,71 @@ export class LiveRoom {
   }
 
   endScore(room, round) {
+    // (the shared games of that room and round that just ended: their pages'
+    // later scores are ones that haven't heard)
+    const now = Date.now();
     for (const ws of this.open('s')) {
       const a = this.att(ws);
-      if (a.room === room && a.score && (!round || a.score.round === round)) { delete a.score; try { ws.serializeAttachment(a); } catch (e) { /* closing */ } }
+      if (a.room === room && a.score && (!round || a.score.round === round)) {
+        if (a.g) this.ended.set(a.g, now);
+        delete a.score; try { ws.serializeAttachment(a); } catch (e) { /* closing */ }
+      }
     }
-    this.sheets.delete(room);
+    // a score held while the room woke, or arriving from another page of the
+    // game a moment late, doesn't bring the finished game back as live
+    for (const held of this.held.values()) for (const [ws, m] of [...held]) if (this.att(ws).room === room && (!round || int(m.round, 1, 999) === round)) held.delete(ws);
+    for (const [g, at] of this.ended) if (now - at > ENDED_MS) this.ended.delete(g);
+    // (the room's other rounds keep their sheets)
+    const sh = this.sheets.get(room);
+    if (sh && round) { delete sh[round]; if (!Object.keys(sh).length) this.sheets.delete(room); } else this.sheets.delete(room);
     this.fan({ t: 'end', room, ...(round ? { round } : {}) });
   }
 
-  webSocketMessage(ws, raw) {
+  async webSocketMessage(ws, raw) {
     const a = this.att(ws);
     if (a.role !== 's' || typeof raw !== 'string') return;
     if (this.env.METER === '1') this.meter('in:' + ((/^\{"t":"([\w.]+)"/.exec(raw) || [])[1] || '?'), raw.length);
-    if (raw.startsWith('{"t":"g.')) return raw.length <= GAME_MSG_MAX ? this.gameMessage(ws, a, raw) : undefined;
+    if (raw.startsWith('{"t":"g.')) {
+      if (raw.length <= GAME_MSG_MAX) return this.gameMessage(ws, a, raw);
+      // a put too big to read: refused whole (its number read off its start)
+      const n = /^\{"t":"g\.put","n":(\d{1,9}),/.exec(raw);
+      if (n) this.send(ws, { t: 'g.full', n: Number(n[1]) });
+      return;
+    }
     if (raw.length > 8000) return;
     let m;
     try { m = JSON.parse(raw); } catch (e) { return; }
-    if (m.t === 'done') { this.endScore(a.room, int(m.round, 1, 999)); return; }
+    if (m.t === 'done') { if (a.g) this.ended.set(a.g, Date.now()); this.endScore(a.room, int(m.round, 1, 999)); return; }
     if (m.t !== 'score') return;
+    return this.takeScore(ws, a, m);
+  }
+
+  // a scorer's score frame: checked, kept on its socket, and sent on
+  async takeScore(ws, a, m) {
     const score = { round: int(m.round, 1, 999), a: nameMax(m.a), b: nameMax(m.b), sa: int(m.sa, -9999, 99999), sb: int(m.sb, -9999, 99999), tu: int(m.tu, 0, 999), of: int(m.of, 0, 999) };
     if (!score.round || score.sa === null || score.sb === null) return;
+    // its game just ended (uploaded): a page of it that hasn't heard yet
+    // doesn't bring it back as live (a game reopened as a correction is
+    // finished and sends nothing; another game of the room goes on as ever)
+    const ended = a.g ? this.ended.get(a.g) : null;
+    if (ended && Date.now() - ended < ENDED_MS) return;
+    // a page of a shared game says the latest row it has had from the room
+    // (s): one behind the other pages' changes keeps its score until it has
+    // caught up (its own changes don't count: a page that missed the
+    // others' marks is behind however new its own; pages from before 12/12
+    // send no s)
+    if (a.g && Number.isSafeInteger(m.s)) {
+      const doc = await this.doc(a.g);
+      // the room just woke and is getting back what it lost from the game's
+      // other pages: this score waits for them
+      if (doc && doc.cold && [...doc.cold.asked].some((id) => id !== a.id)) {
+        if (!this.held.has(a.g)) this.held.set(a.g, new Map());
+        this.held.get(a.g).set(ws, m);
+        return;
+      }
+      const top = doc ? this.topOf(doc, a.id) : 0;
+      if (m.s < top) { this.send(ws, { t: 'g.stale', s: top }); return; }
+    }
     const sh = liveRowsOf(m.sh);
     const pl = livePlayersOf(m.pl, sh);
     const sheet = sh ? { sh, ...(pl ? { pl } : {}) } : {};
@@ -824,20 +900,38 @@ export class LiveRoom {
     try { ws.serializeAttachment(a); } catch (e) { /* closing */ }
   }
   // a page's device as the others see it: its sealed name, and its browser's hash for the game
-  whoOf(a) { return { ...(a.d ? { d: a.d } : {}), ...(a.v ? { v: a.v } : {}) }; }
+  whoOf(a) { return { ...(a.d ? { d: a.d } : {}), ...(a.v ? { v: a.v } : {}), ...(a.ro ? { ro: 1 } : {}) }; }
   // the pages editing game g, but `except`; one whose heartbeat stopped
   // (a laptop asleep, a page frozen) is gone, though its socket isn't yet
-  editors(g, except) {
-    const now = Date.now();
-    return this.open('s').filter((ws) => {
-      if (ws === except || this.att(ws).g !== g) return false;
-      const hb = this.ctx.getWebSocketAutoResponseTimestamp(ws);
-      return !hb || now - hb.getTime() < EDITOR_QUIET_MS;
-    });
+  editors(g, except, quietMs = EDITOR_QUIET_MS) {
+    return this.open('s').filter((ws) => ws !== except && this.att(ws).g === g && this.heard(ws, quietMs));
+  }
+  // a socket heard from within ms: its last heartbeat, else (none yet) its joining
+  heard(ws, ms) {
+    const hb = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+    const at = hb ? hb.getTime() : this.att(ws).at || 0;
+    return Date.now() - at < ms;
   }
   toGame(g, obj, except) {
     const msg = JSON.stringify(obj);
     for (const ws of this.editors(g, except)) { try { ws.send(msg); } catch (e) { /* closing */ } }
+  }
+  // a game's rows go to every page on it, quiet ones too: a tab the browser
+  // slows or freezes keeps its socket, and must not miss what was marked
+  // meanwhile (it isn't counted as here, but it still has the game open)
+  rowsToGame(g, rows, except) {
+    const msg = JSON.stringify({ t: 'g.rows', rows: rows.map(({ k, s, v }) => ({ k, s, v })) });
+    for (const ws of this.open('s')) {
+      if (ws === except || this.att(ws).g !== g) continue;
+      try { ws.send(msg); } catch (e) { /* closing */ }
+    }
+  }
+  // the game's latest row stamp, of the rows another page than `but` wrote
+  topOf(doc, but) {
+    let top = 0;
+    // ('': a row another page sent back after the room slept, its writer unknown)
+    for (const r of [doc.pk, ...Object.values(doc.rows)]) if (r && r.w !== but && r.w !== '' && r.s > top) top = r.s;
+    return top;
   }
   peers(g, except) {
     const me = except ? this.att(except).id : null;
@@ -855,10 +949,43 @@ export class LiveRoom {
     const pk = got.get('p:' + g) || null;
     const doc = { room: d.room, rows: d.rows || {}, pk, at: d.at || 0, sc: d.sc || null, saved: { ...Object.fromEntries(Object.entries(d.rows || {}).map(([k, r]) => [k, r.s])), ...(pk ? { pk: pk.s } : {}) } };
     this.docs.set(g, doc);
+    // read back while pages are on it: the room slept, and what it held in
+    // memory (puts not kept yet) is gone; they send it all back
+    // (with the s it has of each row: a page sends only what it has newer,
+    // and an empty keep when nothing, so the room knows it has answered)
+    const eds = this.editors(g).filter((x) => !this.att(x).ro);
+    if (eds.length) {
+      doc.cold = { at: Date.now(), asked: new Set(eds.map((x) => this.att(x).id)) };
+      const msg = JSON.stringify({ t: 'g.lost', g, have: Object.fromEntries(this.rowsOf(doc).map((r) => [r.k, r.s])) });
+      for (const x of eds) { try { x.send(msg); } catch (e) { /* closing */ } }
+      // (cancelled once they answer: a pending timer keeps the room awake, billed)
+      doc.cold.t = setTimeout(() => this.warm(g), COLD_MS);
+    }
     return doc;
   }
+  // the game's pages have sent back what the room lost (or COLD_MS went
+  // by): the scores held meanwhile are checked again
+  warm(g) {
+    const doc = this.docs.get(g);
+    if (doc && doc.cold) { clearTimeout(doc.cold.t); doc.cold = null; }
+    this.release(g);
+  }
+  // held scores whose sender no longer waits on another page's rows
+  release(g) {
+    const held = this.held.get(g);
+    if (!held) return;
+    const doc = this.docs.get(g);
+    for (const [ws, m] of [...held]) {
+      const a = this.att(ws);
+      if (doc && doc.cold && [...doc.cold.asked].some((id) => id !== a.id)) continue;
+      held.delete(ws);
+      if (ws.readyState === 1) this.takeScore(ws, a, m);
+    }
+    if (!held.size) this.held.delete(g);
+  }
+  // the game's rows as pages get them (who wrote each stays with the room)
   rowsOf(doc) {
-    return [...(doc.pk ? [{ k: 'pk', ...doc.pk }] : []), ...Object.entries(doc.rows).map(([k, r]) => ({ k, ...r }))];
+    return [...(doc.pk ? [{ k: 'pk', s: doc.pk.s, v: doc.pk.v }] : []), ...Object.entries(doc.rows).map(([k, r]) => ({ k, s: r.s, v: r.v }))];
   }
   setRow(doc, k, r) { if (k === 'pk') doc.pk = r; else doc.rows[k] = r; }
   getRow(doc, k) { return k === 'pk' ? doc.pk : doc.rows[k]; }
@@ -883,12 +1010,38 @@ export class LiveRoom {
     if (!a.g) return;
     if (m.t === 'g.here') {
       a.q = int(m.q, 0, 999) || 0; a.w = int(m.w, -1, 99999) ?? -1;
+      const ro = m.ro === 1;
+      const changed = ro !== Boolean(a.ro);
+      if (ro) a.ro = 1; else delete a.ro;
       this.keepAtt(ws, a);
       this.toGame(a.g, { t: 'g.peer', id: a.id, q: a.q, w: a.w, ...this.whoOf(a) }, ws);
+      if (changed) { this.tdLive(a.room); return this.pushList(a.room); }
       return;
     }
     if (m.t === 'g.put') return this.gamePut(ws, a, m);
     if (m.t === 'g.keep') return this.gameKeep(ws, a, m);
+    if (m.t === 'g.sync') return this.gameSync(ws, a, m);
+  }
+
+  // A page checking its copy against the room's: the rows it is missing or
+  // has older, the ones the room has older or lost (it sends them with a
+  // keep), and who is on the game (a page the room thought quiet may have
+  // missed someone coming; the others hear it is here)
+  async gameSync(ws, a, m) {
+    const have = m.have && typeof m.have === 'object' ? m.have : {};
+    const doc = await this.doc(a.g);
+    const rows = [];
+    const want = [];
+    if (doc && doc.room === a.room) {
+      for (const r of this.rowsOf(doc)) { const s = have[r.k]; if (!Number.isSafeInteger(s) || s < r.s) rows.push(r); }
+      for (const [k, s] of Object.entries(have)) {
+        if (!GAME_KEY.test(k) || !Number.isSafeInteger(s)) continue;
+        const r = this.getRow(doc, k);
+        if (!r || r.s < s) want.push(k);
+      }
+    }
+    this.send(ws, { t: 'g.synced', g: a.g, rows, want, peers: this.peers(a.g, ws) });
+    this.toGame(a.g, { t: 'g.peer', id: a.id, q: a.q || 0, w: a.w ?? -1, ...this.whoOf(a) }, ws);
   }
 
   async gameJoin(ws, a, m) {
@@ -900,6 +1053,8 @@ export class LiveRoom {
     // the page's own id, the same on each socket it opens
     a.id = typeof m.p === 'string' && /^[a-z0-9]{6,16}$/.test(m.p) ? m.p : a.id || crypto.randomUUID().slice(0, 8);
     a.g = g; a.q = int(m.q, 0, 999) || 0; a.w = int(m.w, -1, 99999) ?? -1;
+    // (ro: the TD looking in, read-only: not counted as someone in the game)
+    if (m.ro === 1) a.ro = 1; else delete a.ro;
     // the page's device as the pages name it, sealed with the game's key
     if (typeof m.d === 'string' && m.d.length <= DEVICE_MAX) a.d = m.d;
     // and its browser for this game (a hash, the same in each of its tabs)
@@ -907,7 +1062,17 @@ export class LiveRoom {
     delete a.gone;
     this.keepAtt(ws, a);
     const since = Number(m.since) || 0;
-    this.send(ws, { t: 'g.doc', g, rows: doc ? this.rowsOf(doc).filter((r) => r.s > since) : [], peers: this.peers(g, ws) });
+    // the others on the game (not the TD looking in) send what they hold on
+    // hearing of this page (g.peer): its score waits for them, as after a wake
+    const others = this.editors(g, ws).filter((x) => !this.att(x).ro && this.att(x).id !== a.id);
+    if (doc && others.length && !a.ro) {
+      const asked = doc.cold ? doc.cold.asked : new Set();
+      for (const x of others) asked.add(this.att(x).id);
+      if (!doc.cold) { doc.cold = { at: Date.now(), asked }; doc.cold.t = setTimeout(() => this.warm(g), COLD_MS); }
+    }
+    // tu: how far the game has got (its live score, else as last saved), for a page taking it over
+    const sc = this.liveScore(g) || (doc && doc.sc) || null;
+    this.send(ws, { t: 'g.doc', g, rows: doc ? this.rowsOf(doc).filter((r) => r.s > since) : [], peers: this.peers(g, ws), ...(sc && sc.tu ? { tu: sc.tu } : {}) });
     this.toGame(g, { t: 'g.peer', id: a.id, q: a.q, w: a.w, ...this.whoOf(a) }, ws);
     this.tdLive(a.room);
     await this.pushList(a.room);
@@ -917,8 +1082,11 @@ export class LiveRoom {
   rowOf(r, keep) {
     if (!r || typeof r.k !== 'string' || !GAME_KEY.test(r.k) || typeof r.v !== 'string') return null;
     if (r.v.length > (r.k === 'pk' ? PACKET_ROW_MAX : GAME_ROW_MAX)) return null;
-    if (keep && !(Number.isSafeInteger(r.s) && r.s > 0 && r.s <= this.last)) return null;
-    return keep ? { k: r.k, s: r.s, v: r.v } : { k: r.k, v: r.v };
+    // (no stamp from the future: stamps are the time x 100, so one past now
+    // is forged; not `this.last`, which a room that slept has forgotten)
+    if (keep && !(Number.isSafeInteger(r.s) && r.s > 0 && r.s <= Math.max(this.last, Date.now() * 100 + 99))) return null;
+    if (keep) return { k: r.k, s: r.s, v: r.v, ...(r.o === 1 ? { o: 1 } : {}) };
+    return { k: r.k, v: r.v, ...(Number.isSafeInteger(r.b) && r.b >= 0 ? { b: r.b } : {}) };
   }
 
   async gamePut(ws, a, m) {
@@ -926,18 +1094,31 @@ export class LiveRoom {
     let doc = await this.doc(a.g);
     if (doc && doc.room !== a.room) return;
     if (!doc) { doc = { room: a.room, rows: {}, pk: null, saved: {} }; this.docs.set(a.g, doc); }
-    const ins = m.rows.map((raw) => this.rowOf(raw, false)).filter(Boolean);
+    // rows it won't take (a bad name, not text, too big) are named, so the
+    // page stops waiting on them
+    const refused = m.rows.filter((raw) => !this.rowOf(raw, false)).map((raw) => (raw && typeof raw.k === 'string' && raw.k.length <= 8 ? raw.k : null)).filter(Boolean);
+    const all = m.rows.map((raw) => this.rowOf(raw, false)).filter(Boolean);
+    // made on a row another page has changed since: back to the page with
+    // the room's row, to merge (b: the s it was made on; none from pages
+    // before 12/12, taken as before)
+    const behind = [];
+    const ins = all.filter((r) => {
+      const had = this.getRow(doc, r.k);
+      if (!had || r.b === undefined || had.s <= r.b || had.w === a.id) return true;
+      behind.push({ k: r.k, s: had.s, v: had.v });
+      return false;
+    });
     // a put that would take the game past its size is refused whole, before
     // anything of it is kept, and the page told which (so it stops waiting)
     if (this.sizeWith(doc, ins) > GAME_DOC_MAX) { this.send(ws, { t: 'g.full', n: m.n }); return; }
     const rows = [];
     for (const r of ins) {
-      const row = { s: this.stamp(), v: r.v };
+      const row = { s: this.stamp(), v: r.v, w: a.id };
       this.setRow(doc, r.k, row);
       rows.push({ k: r.k, ...row });
     }
-    this.send(ws, { t: 'g.ok', n: m.n, rows: rows.map(({ k, s }) => ({ k, s })) });
-    if (rows.length) this.toGame(a.g, { t: 'g.rows', rows }, ws);
+    this.send(ws, { t: 'g.ok', n: m.n, rows: rows.map(({ k, s }) => ({ k, s })), ...(behind.length ? { behind } : {}), ...(refused.length ? { refused } : {}) });
+    if (rows.length) this.rowsToGame(a.g, rows, ws);
     if (m.keep === true) await this.save(a.g, doc);
   }
 
@@ -952,9 +1133,11 @@ export class LiveRoom {
     const ins = m.rows.map((raw) => this.rowOf(raw, true)).filter((r) => { if (!r) return false; const had = this.getRow(doc, r.k); return !had || had.s < r.s; });
     if (this.sizeWith(doc, ins) > GAME_DOC_MAX) return;
     const back = [];
-    for (const r of ins) { this.setRow(doc, r.k, { s: r.s, v: r.v }); back.push(r); }
-    if (back.length) this.toGame(a.g, { t: 'g.rows', rows: back }, ws);
+    // (a row of another page's, sent back after the room slept: writer unknown)
+    for (const r of ins) { this.setRow(doc, r.k, { s: r.s, v: r.v, w: r.o ? a.id : '' }); back.push(r); }
+    if (back.length) this.rowsToGame(a.g, back, ws);
     await this.save(a.g, doc);
+    if (doc.cold) { doc.cold.asked.delete(a.id); if (!doc.cold.asked.size) this.warm(a.g); else this.release(a.g); }
   }
 
   // the game's row written (and its packet's, and the room's list) where they changed since
@@ -1027,9 +1210,8 @@ export class LiveRoom {
     const now = Date.now();
     for (const x of this.open('s')) {
       const b = this.att(x);
-      if (!b.g || b.room !== room) continue;
-      const hb = this.ctx.getWebSocketAutoResponseTimestamp(x);
-      if (hb && now - hb.getTime() >= EDITOR_QUIET_MS) continue;
+      // (the TD looking in, read-only, isn't someone in the game)
+      if (!b.g || b.room !== room || b.ro || !this.heard(x, EDITOR_GONE_MS)) continue;
       const l = live.get(b.g) || { eds: 0, sc: null, sat: 0, who: [] };
       l.eds++;
       // one entry a browser: its tabs are one person
@@ -1055,4 +1237,7 @@ const GAME_DOC_MAX = 1700 * 1024; // all of a game's rows but the packet's: more
                                   // by rows of the right names; within the 2 MB a stored value may be
 const ROOM_GAMES_MAX = 100;
 const EDITOR_QUIET_MS = 20000;    // pages send a heartbeat every 5 s
+const EDITOR_GONE_MS = 75000;     // counted as in a game (room page, hub): a tab hidden 5 min+ beats once a minute
+const COLD_MS = 3000;             // the longest a woken room holds a game's scores for its pages' rows
+const ENDED_MS = 10 * 60 * 1000;  // a game just ended: later scores of it are from a page that hasn't heard
 const DEVICE_MAX = 200;           // a sealed device name

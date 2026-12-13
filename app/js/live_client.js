@@ -74,9 +74,21 @@ function socket({ slug, token, on, status, wanted = () => true }) {
     sock.onerror = drop;
   };
   open();
+  // back online, or the tab shown again: a reopen waiting out its backoff
+  // (up to 30 s) goes now, so a reader's game and score catch up at once
+  const now = () => { if (closed || ws) return; if (again) { clearTimeout(again); again = null; } open(); };
+  const onOnline = () => now();
+  const onShown = () => { if (document.visibilityState === 'visible') now(); };
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('online', onOnline);
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', onShown);
   return {
     send(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; },
-    close() { closed = true; clear(); clearTimeout(again); if (ws) { ws.onclose = null; try { ws.close(1000); } catch (e) { /* gone */ } } },
+    close() {
+      closed = true; clear(); clearTimeout(again);
+      if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('online', onOnline);
+      if (typeof document !== 'undefined' && document.removeEventListener) document.removeEventListener('visibilitychange', onShown);
+      if (ws) { ws.onclose = null; try { ws.close(1000); } catch (e) { /* gone */ } }
+    },
     // a tab became visible: reopen now if a reopen was held back
     wake() { if (waiting && !closed) open(); },
   };
@@ -175,8 +187,9 @@ export function watchLive({ slug, rt, role, on }) {
     again on rejoining, and the game shared with the room's other reader
     pages (share.js), on the same socket. rt: the room state's {token, g}.
     on(msg): each frame from the room. live(): the socket (re)opened; the
-    page sends its score again from it (the room only keeps a score while
-    its page is connected), else the last score sent goes again. down():
+    page sends its score again from it once its game has caught up (the
+    room only keeps a score while its page is connected), else the last
+    score sent goes again. down():
     the socket dropped.
     Returns { score(s), done(round), send(obj), stop() }; every call is a
     no-op without rt. */

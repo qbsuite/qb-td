@@ -6,16 +6,24 @@ Release Notes for 12/12/2026
 - Pressing someone's name goes to their question. Their selected word is underlined in their colour.
 - A game link opened on a laptop that doesn't have the game loads it from the room.
 - A short first look shows moderators how it works.
+- A live score only comes from a laptop whose copy of the game is up to date, so the score no longer jumps back.
+- Two laptops marking the same question keep both marks. Crediting it to different teams keeps one whole buzz and bonus, never a mix.
+- A laptop that reloads, sleeps or loses Wi-Fi catches up with the others, and marks it made meanwhile go through.
+- Going back to fix an earlier question keeps the live scoresheet whole.
+- Undo after Replace no longer leaves an empty question on the other laptops.
+- A laptop picking up a game opens where the game had got.
 
 [ ROOM PAGE ]
 - Games on other laptops are listed under "Another laptop", with who has each open and Continue.
 - Each saved game shows whether it was exported, alike on every laptop, and when it last changed.
 - The list updates by itself as people join, leave, mark and upload.
+- While another laptop has a round's game open, the room page offers only that game.
 
 [ LIVE HUB ]
 - Pressing a room's live game opens its scoresheet by player and who is in the game.
 - Follow in MODAQ opens the game read-only, following a moderator. Switch to Editing to fix a mark live.
 - A room with nothing scheduled shows its live score.
+- Following a game read-only doesn't count as being in it.
 
 [ PUBLIC PAGE ]
 - A live score in All rounds no longer wraps under its dot.
@@ -28,9 +36,16 @@ Release Notes for 12/12/2026
 - In All rounds, a game's two lines light up together, with the arrow centred between them.
 - In All rounds, games in a phase with fewer rooms, like the finals, are the same size as the rest.
 - The Buzzer button no longer sits on top of an open scoresheet.
+- A game uploaded partway shows its final score once it ends, not the earlier result.
+- A finished game no longer comes back as live when another laptop on it marks something.
+- A team renamed mid-game keeps its live score.
 
 [ UI ]
 - The close button on scoresheets and the buzzer is a centred X.
+
+[ MISC ]
+- Live rooms and buzzer rooms no longer close before the tournament does.
+- A laptop back online rejoins at once instead of waiting up to 30 s.
 
 [ BUZZER ]
 - The buzz order shows how long after the first buzz each later one came (+0.230 s), instead of ping.

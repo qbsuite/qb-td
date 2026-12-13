@@ -515,6 +515,7 @@ let hubLive = new Map(); // room id (bucket) -> {round, a, b, sa, sb, tu, of, sh
 let hubGames = new Map(); // room id -> the games edited there now [{g, eds, who}] (LiveRoom g.live)
 let hubLiveUp = false;
 let hubLiveStop = null;
+let hubLiveToken = null;
 // pressing a live room's line looks in on its game (hubpeek.js)
 const peek = makePeek({
   rooms: () => (lastDetail && lastDetail.buckets) || [],
@@ -523,7 +524,10 @@ const peek = makePeek({
 });
 let hubKick = null;      // the boot block's refresh, run now
 function ensureHubLive(t) {
-  if (hubLiveStop || !t.rt) return;
+  // (a new token, as when the tournament starts: joined again with it)
+  if (!t.rt || (hubLiveStop && hubLiveToken === t.rt.token)) return;
+  if (hubLiveStop) hubLiveStop();
+  hubLiveToken = t.rt.token;
   hubLiveStop = watchLive({ slug: t.slug, rt: t.rt, role: 'td', on: (why, scores, msg) => {
     if (why === 'scores') { hubLive = scores; patchLiveScores(); peek.draw(); return; }
     if (why === 'games') { hubGames = msg; peek.draw(); return; }

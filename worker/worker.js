@@ -3134,6 +3134,9 @@ async function startTournament(env, t, ctx) {
   if (!out.meta.changes) return err(env, 409, 'already started');
   await markPub(env, t.id);
   alertStarted(env, ctx);
+  // the live room closes with the tournament's new clock (pages joining
+  // with a token from before the start only ever move its close later)
+  liveTell(env, ctx, t.slug, t.settings, { k: 'close', closes: started + RUN_TTL });
   return json(env, { started, closes: started + RUN_TTL });
 }
 

@@ -271,6 +271,46 @@ p1.close(); p2.close();
     ok('the list counts both tabs open but names the browser once', it && it.eds === 2 && it.who.length === 1 && it.who[0].v === 'browserAAA1', it);
     t1.ws.close(1000); t2.ws.close(1000);
   }
+  // out of step (12/12): a put made on a row another page changed since
+  // comes back to merge; a score from a page behind is turned down; a
+  // page's check against the room gets what it is missing
+  {
+    const x1 = join(slug, sc.token), x2 = join(slug, sc.token);
+    await Promise.all([x1.ready, x2.ready]);
+    const g3 = g + 'step';
+    send(x1, { t: 'g.join', g: g3, p: 'stepone1', since: 0, q: 1, w: -1 });
+    await x1.wait((m) => m.t === 'g.doc');
+    send(x1, { t: 'g.put', n: 1, keep: true, rows: [{ k: 'm', v: 'M3', b: 0 }, { k: 'c0', v: 'Q1-EMPTY', b: 0 }] });
+    const o1 = await x1.wait((m) => m.t === 'g.ok' && m.n === 1);
+    const s0 = o1.rows.find((r) => r.k === 'c0').s;
+    send(x2, { t: 'g.join', g: g3, p: 'steptwo2', since: 0, q: 1, w: -1 });
+    await x2.wait((m) => m.t === 'g.doc');
+    // (x1 hears x2 came and keeps what it held, as a page does: here nothing)
+    await x1.wait((m) => m.t === 'g.peer' && m.id === 'steptwo2');
+    send(x1, { t: 'g.keep', rows: [] });
+    await sleep(100);
+    send(x1, { t: 'g.put', n: 2, rows: [{ k: 'c0', v: 'Q1-READER', b: s0 }] });
+    const s1 = (await x1.wait((m) => m.t === 'g.ok' && m.n === 2)).rows[0].s;
+    x1.got.length = 0;
+    send(x2, { t: 'g.put', n: 1, rows: [{ k: 'c0', v: 'Q1-STALE', b: s0 }] });
+    const back = await x2.wait((m) => m.t === 'g.ok' && m.n === 1);
+    ok('a put made on a row another page changed since comes back with the room\'s row, to merge', back && back.rows.length === 0
+      && JSON.stringify(back.behind) === JSON.stringify([{ k: 'c0', s: s1, v: 'Q1-READER' }]), back);
+    ok('and never reaches the other page', !(await x1.wait((m) => m.t === 'g.rows', 500)));
+    viewer.got.length = 0;
+    send(x2, { t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 320, sb: 310, tu: 18, of: 20, s: s0 });
+    const stale = await x2.wait((m) => m.t === 'g.stale');
+    ok('a score from a page behind the room\'s copy is turned down, with the s to catch up to', stale && stale.s === s1, stale);
+    ok('and no viewer hears it', !(await viewer.wait((m) => m.t === 'score' && m.sa === 320, 500)));
+    send(x2, { t: 'g.sync', have: { m: o1.rows.find((r) => r.k === 'm').s, c0: s0, c4: 7 } });
+    const syn = await x2.wait((m) => m.t === 'g.synced');
+    ok('a page\'s check: the row it is missing, the one the room hasn\'t, who is here', syn && syn.g === g3
+      && JSON.stringify(syn.rows.map((r) => [r.k, r.v])) === '[["c0","Q1-READER"]]' && JSON.stringify(syn.want) === '["c4"]'
+      && syn.peers.length === 1 && syn.peers[0].id === 'stepone1', syn);
+    send(x2, { t: 'score', round: 1, a: 'Alpha', b: 'Beta', sa: 350, sb: 350, tu: 19, of: 20, s: s1 });
+    ok('caught up, its score goes out', !!(await viewer.wait((m) => m.t === 'score' && m.sa === 350 && m.sb === 350)));
+    x1.ws.close(1000); x2.ws.close(1000);
+  }
   for (const e of [ed1, ed3, far]) e.ws.close(1000);
 }
 
