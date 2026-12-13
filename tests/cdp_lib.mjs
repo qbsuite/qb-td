@@ -112,7 +112,8 @@ export async function openChrome(args = []) {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
+  '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.mp4': 'video/mp4', '.wav': 'audio/wav', '.mp3': 'audio/mpeg' };
 
 /** The app's static files on 127.0.0.1:port, every request logged.
     `rewrite(urlPath, text)` may change a JavaScript file as it is served
@@ -132,7 +133,20 @@ export function staticServer(root, port, rewrite = null) {
       const out = rewrite(u.pathname, body.toString('utf8'));
       if (typeof out === 'string') body = Buffer.from(out);
     }
-    res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    const head = { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+    // a part of the file, as GitHub Pages gives it: Safari plays a video only from a server that does
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (range && (range[1] || range[2])) {
+      const size = body.length;
+      let from = range[1] ? Number(range[1]) : size - Number(range[2]);
+      let to = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      from = Math.max(0, from);
+      if (from >= size || from > to) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); res.end(); return; }
+      res.writeHead(206, { ...head, 'Content-Range': `bytes ${from}-${to}/${size}`, 'Content-Length': to - from + 1 });
+      res.end(body.subarray(from, to + 1));
+      return;
+    }
+    res.writeHead(200, { ...head, 'Content-Length': body.length });
     res.end(body);
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({ server, log, url: `http://127.0.0.1:${port}` })));
