@@ -1647,6 +1647,26 @@ async function sectionMain(br) {
     const x = await tab.fwait(`${SHOWN_PAGE} === 'games' && { marks: document.querySelectorAll('.qt-mark').length, backs: document.querySelectorAll('.qt-back').length }`, 'the Scoreboard');
     return (x.marks === 0 && x.backs === 0) || x;
   });
+  // On a phone a game's two team tables don't fit side by side. A name
+  // that wrapped in one table used to push its rows below the other's,
+  // and the second team was cut off at the frame's edge with nothing to
+  // scroll (the games' content-visibility clips what runs past them).
+  await tab.view('phone');
+  await check('st-02 classic Scoreboard on a phone: a game\'s two team tables keep their rows in line, the second team is a sideways scroll away, the page links fit', async () => {
+    const x = await tab.fwait(`(() => { const b = document.querySelector('#page-games .boxScoreTable'); if (!b || b.getBoundingClientRect().width > 400) return null;
+      const [l, r] = b.children;
+      const tops = (t) => [...t.rows].map((row) => Math.round(row.getBoundingClientRect().top));
+      const a = tops(l); const c = tops(r);
+      const n = Math.min(a.length, c.length) - 1; // up to the shorter table's Total
+      b.scrollLeft = b.scrollWidth;
+      const out = { lined: n > 1 && a.slice(0, n).every((y, i) => y === c[i]), wide: b.scrollWidth > b.clientWidth, scrolled: b.scrollLeft,
+        end: Math.round(r.getBoundingClientRect().right - b.getBoundingClientRect().right),
+        page: document.documentElement.scrollWidth <= document.documentElement.clientWidth };
+      b.scrollLeft = 0;
+      return out; })()`, 'a box score at phone width');
+    return (x.lined && x.wide && x.scrolled > 0 && Math.abs(x.end) <= 1 && x.page) || x;
+  });
+  await tab.view('desktop');
 
   // st-07: switching layouts keeps the place
   const boardH = await tab.js(`parseInt(document.querySelector('iframe.report').style.height, 10)`);

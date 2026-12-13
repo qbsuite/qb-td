@@ -371,7 +371,14 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
       .floatingTOC{background-color:#2c2c31;box-shadow:none}
       .inlineDivider{background-color:#4d4d55}
     }`;
-  // the mark's colours, light and dark
+  // the mark's colours, light and dark.
+  // A game's two team tables, side by side: names stay on one line, so
+  // the two tables' rows line up (a name that wrapped pushed one table's
+  // rows down), and a screen too narrow for both scrolls them sideways.
+  // The scroll has to be the box's own: content-visibility (below) clips
+  // whatever runs past it, so on a phone the second team was cut off with
+  // nothing to scroll. On a phone the row of page links wraps, where it
+  // ran past the frame's edge.
   const marks = `
     :root{--qtBar:#1d4ed8}
     @media (prefers-color-scheme: dark){:root{--qtBar:#7aa2f7}}
@@ -379,6 +386,9 @@ export function reportSrcdoc(pages, { start = null, sorts = null } = {}) {
     .qt-back{font-size:14px;font-weight:normal;margin-left:14px;white-space:nowrap}
     .qt-sort{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
     #page-games .cslay,#page-games .boxScoreTable:not(.csleft>.boxScoreTable){content-visibility:auto;contain-intrinsic-block-size:auto var(--qtH,480px)}
+    #page-games .boxScoreTable:not(.csleft>.boxScoreTable){overflow-x:auto}
+    #page-games .boxScoreTable:not(.csleft>.boxScoreTable) td:first-child{white-space:nowrap}
+    @media (max-width:480px){section>table:first-child tr{display:flex;flex-wrap:wrap}}
     .qt-sort:hover,[aria-sort] .qt-sort{color:var(--qtBar)}
     [aria-sort=descending] .qt-sort::after{content:" \\25BE"}
     [aria-sort=ascending] .qt-sort::after{content:" \\25B4"}`;

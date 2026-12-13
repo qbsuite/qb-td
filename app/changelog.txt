@@ -8,6 +8,10 @@ Release Notes for 12/13/2026
 - Joining from another device no longer needs approval.
 - Moderator card: the remove × replaces the ping on hover.
 
+[ STATS ]
+- Fixed Classic box scores cutting off the second team on phones.
+- Fixed Classic box score rows not lining up when a name wrapped.
+
 Release Notes for 12/12/2026
 
 [ READER ]
