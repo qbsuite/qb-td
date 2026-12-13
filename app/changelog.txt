@@ -26,6 +26,8 @@ Release Notes for 12/12/2026
 - Following a team, a game's row opens its scoresheet, or both rosters before it starts.
 - Following a team, a playoff opponent not known yet is in grey italics, as in the rounds.
 - In All rounds, a game's two lines light up together, with the arrow centred between them.
+- In All rounds, games in a phase with fewer rooms, like the finals, are the same size as the rest.
+- The Buzzer button no longer sits on top of an open scoresheet.
 
 [ UI ]
 - The close button on scoresheets and the buzzer is a centred X.

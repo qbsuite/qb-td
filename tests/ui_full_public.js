@@ -1499,6 +1499,12 @@ async function sectionMain(br) {
     return (x.lit[0] === x.lit[1] && x.lit[0] !== 'rgba(0, 0, 0, 0)' && x.others === 2 && x.shadow.includes(x.gap + 'px') && Math.abs(x.mid - x.want) <= 2) || x;
   });
   await tab.S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+  await check('sch-06 All rounds: game columns 16em wide in every phase, not stretched to the page, lined up across the phases', async () => {
+    const x = await tab.js(`({ em: parseFloat(getComputedStyle(document.querySelector('table.sched .gl')).fontSize) * 16, page: document.querySelector('#schedout .tablewrap').clientWidth,
+      t: [...document.querySelectorAll('table.sched')].map((t) => [...t.rows[0].cells].map((c) => { const r = c.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; })) })`);
+    return (x.t.length >= 2 && x.t.every((t) => t.slice(1).every(([, w]) => Math.abs(w - x.em) <= 1) && t[0][1] === x.t[0][0][1] && t[1][0] === x.t[0][1][0])
+      && x.t.some((t) => t.reduce((s, [, w]) => s + w, 0) < x.page - 20)) || x;
+  });
   await check('sch-05 styling: filled playoff slots are plain, the ones still waiting italic', async () => {
     const x = await tab.js(`[...document.querySelectorAll('table.sched')[1].querySelectorAll('.gl')].map((g) => [g.querySelector('.t').textContent, g.classList.contains('ph')])`);
     return (x.every(([n, ph]) => (/^B\d$/.test(n) ? ph : !ph)) && x.some(([n]) => n === 'Alder')) || x;

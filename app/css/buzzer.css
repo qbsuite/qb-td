@@ -80,7 +80,8 @@
 .bzbtn.off { background: var(--card); color: var(--muted); }
 .bzroom .bzlist { width: 100%; }
 
-.bzfab { position: fixed; right: 16px; bottom: 16px; z-index: 900; padding: 12px 20px; border-radius: 999px; border: 0; background: var(--bz); color: var(--bz-fg); font: inherit; font-weight: 700; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .2); }
+/* under a window opened over the page (td.css .modalback, z-index 10), dimmed with the page */
+.bzfab { position: fixed; right: 16px; bottom: 16px; z-index: 9; padding: 12px 20px; border-radius: 999px; border: 0; background: var(--bz); color: var(--bz-fg); font: inherit; font-weight: 700; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .2); }
 .bzsheet { position: fixed; inset: 0; z-index: 1000; padding: 56px 16px 24px; background: var(--bg); overflow: auto; }
 .bzsheet[hidden] { display: none; }
 .bzclose { position: absolute; top: 10px; right: 14px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;

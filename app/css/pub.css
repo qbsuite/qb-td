@@ -24,7 +24,16 @@
 .gl.ph { color: var(--muted); font-style: italic; }
 /* a playoff opponent not known yet, following a team */
 #schedout td.name.ph { color: var(--muted); font-style: italic; }
-.sched .gl { min-width: 14ch; }
+/* All rounds: a table as wide as its games, not the page, and a game
+   column the same width in every phase, so a phase with one room (the
+   finals) is no bigger than the rest: 16em a column, its line 8px less
+   (the cell's 10px padding each side, the line's -6px margins); a longer
+   name still widens its column */
+table.sched { width: auto; }
+.sched .gl { min-width: calc(16em - 8px); }
+/* the round column too: two digits (or T1) whether or not a phase has them,
+   beside its 10px padding each side (widths here include the padding) */
+.sched td.roundcell { width: calc(2ch + 20px); min-width: calc(2ch + 20px); }
 /* All rounds: a round's first team lines on one table row, its second
    team lines on the next, so a wrapped name keeps the lines level */
 .sched td.la { border-bottom: 0; padding-bottom: 1px; }

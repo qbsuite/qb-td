@@ -101,6 +101,16 @@ await c.goto(`${BASE}/t.html?t=demo&buzzer`);
 await c.waitJs(`(document.querySelector('.bzbtn') || {}).textContent?.includes('Buzz')`, 'back in the room', 10000).catch(() => null);
 const kept = await c.js(`({ bz: getComputedStyle(document.documentElement).getPropertyValue('--bz').trim(), fab: getComputedStyle(document.querySelector('.bzfab')).backgroundColor, me: document.querySelector('.bzme')?.textContent })`);
 ok('after a reload: the same player, the custom colours still on', kept.me === 'Ada · Stanford' && kept.bz === '#f5d90a' && kept.fab === 'rgb(245, 217, 10)', kept);
+// a window opened over the page (a game's scoresheet) covers the Buzzer
+// button too, dimmed with the page, so the button can't sit over Box score
+await c.click('.bzsheet .bzclose');
+await c.waitJs(`!!document.querySelector('#schedout .gl[data-game][tabindex]')`, 'a played game on the schedule', 10000).catch(() => null);
+await c.click('#schedout .gl[data-game][tabindex]');
+await c.waitJs(`!!document.querySelector('#livesheet [data-boxscore]')`, 'the scoresheet', 10000).catch(() => null);
+const fabHit = await c.js(`(() => { const f = document.querySelector('.bzfab').getBoundingClientRect();
+  const at = document.elementFromPoint(f.x + f.width / 2, f.y + f.height / 2); return [!!document.querySelector('#livesheet'), !!at.closest('.bzfab'), at.className]; })()`);
+ok('a scoresheet over the page covers the Buzzer button', fabHit[0] && !fabHit[1], fabHit);
+await c.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
 const demoReqs = c.requests.slice(fromReq);
 // back to a preset takes the custom colours off
 await c.click('.bztabs [data-tab="Settings"]');
