@@ -31,7 +31,7 @@ export function demoRoom({ room, round, name, team, teams, on, others: simulate 
   const others = teams.flatMap((t) => t.players.filter((p) => !(p === name && t.name === team)).map((p) => ({ name: p, team: t.name, rtt: Math.round(rand(18, 95)) })));
   const state = {
     live: true,
-    players: [...others, { name, team }],
+    players: [...others, { name, team, rtt: Math.round(rand(12, 40)) }],
     buzz: null, list: [], pending: false,
     score: teams.length === 2 ? { room, round, a: teams[0].name, b: teams[1].name, sa: 0, sb: 0, tu: 1, of: OF, sh: [],
       // everyone in from the start (scoresheet.js livePlayers)
@@ -54,9 +54,12 @@ export function demoRoom({ room, round, name, team, teams, on, others: simulate 
 
   // someone presses: the first locks the room at once and is named a
   // moment later; anyone after joins the order behind
+  let first = 0; // when the first buzz since Clear came
   function press(who) {
     if (state.list.some((x) => x.name === who.name && x.team === who.team)) return;
-    state.list.push(who);
+    if (!state.list.length) first = Date.now();
+    // how long after the first, as a real room says it (d, in ms)
+    state.list.push({ ...who, d: Math.round((Date.now() - first) * SPEED) });
     if (state.list.length > 1) { if (state.buzz) tell('more'); return; }
     stop();
     state.pending = true;

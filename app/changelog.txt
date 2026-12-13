@@ -32,6 +32,14 @@ Release Notes for 12/12/2026
 [ UI ]
 - The close button on scoresheets and the buzzer is a centred X.
 
+[ BUZZER ]
+- The buzz order shows how long after the first buzz each later one came (+0.230 s), instead of ping.
+- Buzzes after the first are listed in the order of those times.
+- Moderators can take a player out of the room with the × beside their name. The player can join again.
+- The player's buzzer names players in full, and its Room tab shows each player's ping.
+- The Schedule tab says "This room" when your next game is in the room you're in.
+- The moderator's card names players by first name in a room with no packets uploaded too.
+
 Release Notes for 12/11/2026
 
 [ PUBLIC PAGE ]

@@ -34,7 +34,8 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
   let again = null;   // the wait before the next try, while one is being waited out
   // waiting: this player's name is in the room from another browser, and
   // this page waits for the moderator; asking (a reader's): who waits
-  const state = { live: false, players: [], buzz: null, list: [], pending: false, refused: false, over: false, waiting: false, asking: [] };
+  // removed: taken out of the room by the moderator (a press joins again)
+  const state = { live: false, players: [], buzz: null, list: [], pending: false, refused: false, over: false, waiting: false, asking: [], removed: false };
   const tell = (why) => on({ ...state }, why);
   const open = async () => {
     if (closed) return;
@@ -86,6 +87,8 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
       if (m.t === 'waiting') { state.asking = m.list || []; tell('waiting'); return; }
       // sent away by the moderator: nothing to rejoin
       if (m.t === 'denied') { closed = true; state.waiting = false; state.live = false; clearInterval(beat); clearTimeout(owed); tell('denied'); try { ws.close(); } catch (e2) { /* gone */ } return; }
+      // taken out of the room by the moderator: not rejoined by itself
+      if (m.t === 'removed') { closed = true; state.removed = true; state.live = false; state.players = []; state.buzz = null; state.list = []; state.pending = false; clearInterval(beat); clearTimeout(owed); tell('removed'); try { ws.close(); } catch (e2) { /* gone */ } return; }
       // this player joined again somewhere else: this page steps aside
       if (m.t === 'elsewhere') { closed = true; state.live = false; clearInterval(beat); clearTimeout(owed); tell('elsewhere'); try { ws.close(); } catch (e2) { /* gone */ } return; }
       // the room stopped hearing this page's heartbeat and let it go
@@ -148,6 +151,8 @@ export function joinRoom({ slug, room, name = '', team = '', token, on }) {
     clear: () => send({ t: 'clear' }),
     allow: (id) => send({ t: 'allow', id }),
     deny: (id) => send({ t: 'deny', id }),
+    // take a player out of the room (they can join again)
+    remove: (name, team) => send({ t: 'remove', name, team }),
     // waiting: ask the room again (the one with the name may have gone quiet)
     rejoin: () => { if (!closed && dropNow) dropNow('rejoin'); },
     retry,
@@ -329,8 +334,9 @@ export function wireSound(root) {
     width. In a row the team names share one line of the grid and the
     players the next, so the lines under the names stay level however long
     a name is.
-    players: [{name, team}]; label(name) -> what to show. */
-export function teamsHtml(players, label, pings = false) {
+    players: [{name, team}]; label(name) -> what to show; pings: each
+    player's round trip beside them; extra(player) -> more after the name. */
+export function teamsHtml(players, label, pings = false, extra = null) {
   const teams = new Map();
   for (const p of players) teams.set(p.team, [...(teams.get(p.team) || []), p]);
   if (!teams.size) return '';
@@ -338,7 +344,7 @@ export function teamsHtml(players, label, pings = false) {
   const rows = [];
   for (let i = 0; i < all.length; i += 2) rows.push(all.slice(i, i + 2));
   const row = (pair) => `<div class="bzcols${pings ? ' pings' : ''}${all.length === 1 ? ' one' : ''}">${pair.map(([t, ps]) => `<b title="${esc(t)}">${esc(t)}</b><div>${ps.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0)).map((p) =>
-    `<span title="${esc(p.name)}">${pings ? `<em>${esc(label(p.name))}</em>${pingHtml(p.rtt)}` : esc(label(p.name))}</span>`).join('')}</div>`).join('')}</div>`;
+    `<span title="${esc(p.name)}">${pings || extra ? `<em>${esc(label(p.name))}</em>${pings ? pingHtml(p.rtt) : ''}${extra ? extra(p) : ''}` : esc(label(p.name))}</span>`).join('')}</div>`).join('')}</div>`;
   return `<div class="bzteams">${rows.map(row).join('')}</div>`;
 }
 /** A player's round trip to the room, as the room last measured it (the
@@ -348,8 +354,15 @@ export function pingHtml(ms) {
   if (ms == null || !Number.isFinite(ms)) return '';
   return `<i class="bzping${ms >= 250 ? ' slow' : ms >= 120 ? ' mid' : ''}">${Math.round(ms)} ms</i>`;
 }
-/** The buzzes since Clear, in order, as buzzin.live lists them. */
+/** How long after the first buzz a later one came (the room's d, in ms,
+    lag-equalized): nothing for the first, or from a room that doesn't say. */
+export function afterHtml(d, first) {
+  if (first || d == null || !Number.isFinite(d)) return '';
+  return `<i class="bzafter">+${(d / 1000).toFixed(3)} s</i>`;
+}
+/** The buzzes since Clear, in order, as buzzin.live lists them, each after
+    the first with how long after it it came. */
 export function orderHtml(list, label) {
   if (!list.length) return '';
-  return `<ol class="bzorder">${list.map((x) => `<li title="${esc(x.name)}"><b>${esc(label(x.name))}</b><span title="${esc(x.team)}">${esc(x.team)}</span>${pingHtml(x.rtt)}</li>`).join('')}</ol>`;
+  return `<ol class="bzorder">${list.map((x, i) => `<li title="${esc(x.name)}"><b>${esc(label(x.name))}</b><span title="${esc(x.team)}">${esc(x.team)}</span>${afterHtml(x.d, i === 0)}</li>`).join('')}</ol>`;
 }

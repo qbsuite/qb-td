@@ -1562,24 +1562,28 @@ async function boot() {
   };
   renderRounds();
 
+  // The roster, asked for now: the buzzer card's short names come from it
+  // (all players, by first name), and a room reading its packets from
+  // somewhere else (none uploaded) still has a buzzer to name.
+  const teamsP = fetchTeams();
+  teamsP.then((ts) => {
+    if (!state.buzzer) return;
+    const names = ts.flatMap((t) => t.players.map((p) => p.name));
+    rememberBuzzer(store, state.buzzer, names);
+    mountBuzzer(state.buzzer, names);
+  }, () => {});
   if (!packets.length && !deviceMetas().length) {
     say('no packets yet', true);
     return;
   }
   try {
-    teams = await fetchTeams();
+    teams = await teamsP;
   } catch (e) {
     say(e.message, true);
     return;
   }
   say('');
   showTeams();
-  if (state.buzzer) {
-    // the card's short names come from the whole roster
-    const names = teams.flatMap((t) => t.players.map((p) => p.name));
-    rememberBuzzer(store, state.buzzer, names);
-    mountBuzzer(state.buzzer, names);
-  }
   const sr = await schedP;
   if (sr && sr.room !== null && sr.schedule) {
     sched = withDeciderPhases(sr.schedule); // tiebreaker deciders as rounds of their own

@@ -36,8 +36,8 @@ const when = { click: whenOf('qbtdBuzzerOnClick', 'release', 'qbtdBuzzerOn'), sp
 // What pubview.js gives (see mountBuzzer); replaced on each of its loads.
 let page = null;
 let KEY = '';
-let short = new Map();
-const label = (n) => short.get(n) || n;
+// players are named in full here (the moderator's card shortens them)
+const label = (n) => n;
 
 // what this device remembers, so coming back to the page goes straight in:
 // {pw, tk, rooms, at} the password and the token it last got (the room ids
@@ -130,6 +130,8 @@ function schedHtml() {
     let score = '';
     // the next game's score isn't in yet: its place holds the way there
     if (r === next && go && r.room !== me.room) score = `<button class="bznext" data-goroom="${r.room}">Go to room</button>`;
+    // and when it's the room the player is in, it says so
+    else if (r === next && go) score = '<span class="bzhere">This room</span>';
     if (r.score) {
       const s = r.score;
       const pts = s.forfeit ? '(forfeit)' : `${s.us}–${s.them}`;
@@ -469,7 +471,7 @@ function draw() {
         <span class="bzdots" aria-hidden="true"><i class="d-open"></i><i class="d-mine"></i><i class="d-lock"></i></span></span>
       ${colors.v === 'Custom' ? `<span class="bzcustom">${CUSTOM_PARTS.map(([k, n]) => `<label class="bzanim">${n} <input type="color" data-bzc="${k}" value="${custom.v[k]}"></label>`).join('')}</span>` : ''}
     </div>`
-    : teamsHtml(st.players, label);
+    : teamsHtml(st.players, label, true);
   if (!panel.querySelector('.bzroom')) panel.innerHTML = `<div class="bzroom">${PARTS.map((x) => `<div data-part="${x}"></div>`).join('')}</div>`;
   // the demo's one switch, small, over the room's own top line
   put('top', `${isDemo() ? `<label class="bzsim"><input type="checkbox" data-bzsim${simulated.v ? ' checked' : ''}> Simulate other buzzes</label>` : ''}<div class="bztop">
@@ -479,12 +481,14 @@ function draw() {
     </div>`);
   put('score', scoreHtml());
   const out = away || st.waiting || !st.live;
+  const removed = st.removed && !st.live && !st.waiting;
   put('well', `<div class="bzwell s-${shape.v.toLowerCase()}"><button class="bzbtn${out ? ' off' : look === 'mine' ? ' mine' : look === 'locked' ? ' locked' : ''}">
-      <span>${away ? 'Buzzer in use' : st.waiting ? 'Waiting' : !st.live ? (been ? 'Reconnecting' : 'Connecting') : look === 'mine' ? 'Buzzed' : look === 'locked' ? 'Locked' : 'Buzz'}</span>
+      <span>${away ? 'Buzzer in use' : st.waiting ? 'Waiting' : removed ? 'Removed' : !st.live ? (been ? 'Reconnecting' : 'Connecting') : look === 'mine' ? 'Buzzed' : look === 'locked' ? 'Locked' : 'Buzz'}</span>
       ${look || out ? '' : '<kbd>Space</kbd>'}
     </button></div>`, true);
   put('down', away ? '<div class="bzdown" role="status">Open in another tab or device. Press to use it here.</div>'
     : st.waiting ? '<div class="bzdown" role="status">Your name is in use on another device. Waiting for the moderator to let you in.</div>'
+    : removed ? '<div class="bzdown" role="status">The moderator removed you from this room. Press to join again.</div>'
     : !st.live && been ? '<div class="bzdown" role="status">Disconnected. Press to retry.</div>' : '');
   put('order', orderHtml(st.list, label));
   put('tabs', tabsHtml());
@@ -494,6 +498,8 @@ function draw() {
 
 function press(at = null) {
   if (away) { takeHere(); return; }
+  // taken out by the moderator: a press joins again
+  if (st.removed && !st.live && !st.waiting) { enter(); return; }
   // the name is in the room from another device: a press asks the room
   // again (the other device may have gone quiet); the moderator can let it in
   if (st.waiting) { if (conn && conn.rejoin) conn.rejoin(); return; }
@@ -704,7 +710,6 @@ function demoPass() {
 
 export function mountBuzzer(p) {
   page = p;
-  short = shortNames(p.teams().flatMap((t) => t.players));
   if (!fab) {
     // the demo's own slot: its room link's secret is also "demo", and the
     // reader keeps its buzzer under qbtdBuzzer:<secret> (buzzer_read.js)

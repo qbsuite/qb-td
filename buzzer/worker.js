@@ -27,6 +27,8 @@
 //   player -> room : {t:'buzz'}  {t:'pong', n}
 //   reader -> room : {t:'clear'}  {t:'allow', id}  let a waiting player in
 //                    {t:'deny', id}   send a waiting player away
+//                    {t:'remove', name, team}   take a player out of the room (they
+//                         can come back: it is for players still in last round's room)
 //   any -> Cloudflare : 'hb' (plain text), answered 'hb' without waking the
 //                       room: a page that hears nothing back joins again
 //   room -> all    : {t:'hello', id, you, players, buzz, list}   on joining
@@ -40,7 +42,11 @@
 //                         rtt: that player's round trip in ms, as in players)
 //                         and, as buzzin.live shows, everyone who has buzzed
 //                         since the last Clear, in order: the first window's
-//                         buzzes by press time, later ones as they arrive
+//                         buzzes by press time, later ones as they arrive.
+//                         Each of the list's {name, team, rtt, d}: d, how many ms
+//                         after the first buzz it came (lag-equalized, 0 for the
+//                         first, and the order behind the first is by d; the first
+//                         also carries at, when it was)
 //                    {t:'clear'}
 //                    {t:'over'}   the tournament's links closed; the room hangs up
 //   room -> one    : {t:'elsewhere'}  this player joined again; step aside
@@ -49,6 +55,7 @@
 //                         the moderator to let it in
 //                    {t:'allowed'}    let in: join again (and get in)
 //                    {t:'denied'}     sent away by the moderator: pick another name
+//                    {t:'removed'}    taken out of the room by the moderator
 //   room -> readers: {t:'waiting', list:[{id, name, team}]}  who waits to be let in
 //                         (also on a reader's hello)
 //                    {t:'rejoin'}     no heartbeat for a while; join again
@@ -313,10 +320,12 @@ export class BuzzRoom {
     this.pending = null;
     if (!cands.length) return;
     cands.sort((a, b) => a.adj - b.adj);
+    const t0 = cands[0].adj;
     const list = [];
     for (const c of cands) {
-      if (list.length < MAX_LIST && !list.some((x) => x.name === c.name && x.team === c.team)) list.push({ name: c.name, team: c.team, rtt: c.rtt });
+      if (list.length < MAX_LIST && !list.some((x) => x.name === c.name && x.team === c.team)) list.push({ name: c.name, team: c.team, rtt: c.rtt, d: Math.round(c.adj - t0) });
     }
+    list[0].at = t0;
     this.hold(list);
     this.all({ t: 'buzz', ...list[0], list });
   }
@@ -400,6 +409,24 @@ export class BuzzRoom {
         this.toReaders({ t: 'waiting', list: this.waiting() });
         return;
       }
+      // take a player out: each page of theirs in the room is told and
+      // steps out, and can join again (it is for players still sitting in
+      // last round's room, not a ban)
+      if (msg.t === 'remove') {
+        const name = nameMax(msg.name), team = nameMax(msg.team);
+        let n = 0;
+        for (const p of this.open('player')) {
+          const b = this.att(p);
+          if (b.name !== name || b.team !== team) continue;
+          this.retire(p, 'removed', 4007);
+          n++;
+        }
+        if (!n) return;
+        this.pins.delete(name + '\n' + team);
+        this.log('remove', { n });
+        this.all({ t: 'players', players: this.players() });
+        return;
+      }
       if (msg.t === 'allow') {
         const w = this.open('waiting').find((x) => this.att(x).id === msg.id);
         if (!w) return;
@@ -437,7 +464,11 @@ export class BuzzRoom {
     if (list) {
       // locked: the buzz still joins the order shown under the buzzer
       if (list.length >= MAX_LIST || list.some((x) => x.name === a.name && x.team === a.team)) return;
-      const next = [...list, { name: a.name, team: a.team, rtt }];
+      // behind the first, in the order of their times (lag-equalized): a
+      // slower connection's press can land after one it came before
+      const late = [...list.slice(1), { name: a.name, team: a.team, rtt, ...(Number.isFinite(list[0].at) ? { d: Math.max(0, Math.round(adj - list[0].at)) } : {}) }];
+      late.sort((x, y) => (x.d ?? Infinity) - (y.d ?? Infinity));
+      const next = [list[0], ...late];
       this.hold(next);
       this.all({ t: 'buzz', ...next[0], list: next });
       return;

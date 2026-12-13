@@ -108,8 +108,10 @@ export function mountBuzzer(info, names) {
     },
   });
 
-  // who is in the room, a column a team (buzzer_client.js)
-  const listHtml = () => teamsHtml(st.players, label, true);
+  // who is in the room, a column a team (buzzer_client.js), each with a
+  // × (shown on hover) that takes them out of the room
+  const kick = (p) => `<button class="bzkick" data-bzkick data-n="${esc(p.name)}" data-t="${esc(p.team)}" aria-label="Remove ${esc(p.name)}" title="Remove">×</button>`;
+  const listHtml = () => teamsHtml(st.players, label, true, kick);
   // who waits to join under a name already in the room from another
   // device (buzzer/worker.js join): the moderator can let them in
   const askHtml = () => (st.asking && st.asking.length ? `<div class="bzask"><div class="bzaskhead">Joining from another device</div>${st.asking.map((w) => `<div class="bzaskrow">
@@ -211,6 +213,8 @@ export function mountBuzzer(info, names) {
   box.addEventListener('click', (e) => {
     if (e.target.closest('[data-bzset]')) { showSet = !showSet; draw(); return; }
     if (e.target.closest('[data-bzretry]')) { conn.retry(); return; }
+    const k = e.target.closest('[data-bzkick]');
+    if (k) { conn.remove(k.dataset.n, k.dataset.t); return; }
     const allow = e.target.closest('[data-bzallow]');
     if (allow) { conn.allow(allow.dataset.bzallow); return; }
     const deny = e.target.closest('[data-bzdeny]');

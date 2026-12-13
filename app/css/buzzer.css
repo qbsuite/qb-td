@@ -464,3 +464,15 @@ div.bzscore { cursor: default; }
 .bz-card .bzaskrow { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .bz-card .bzaskrow b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bz-card .bzaskrow button { flex: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 600; }
+
+/* ---------- 12/12: time after the first buzz; the moderator removes players; the next game here ---------- */
+.bzafter { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.bzorder li .bzafter { grid-column: 4; justify-self: end; }
+/* the moderator's room list: a × to take each player out */
+.bzkick { flex: none; width: 18px; height: 18px; margin-left: 2px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 15px; line-height: 18px; cursor: pointer; }
+.bzkick:hover { background: color-mix(in srgb, var(--bad, #c62828) 14%, transparent); color: var(--bad, #c62828); }
+/* the × shows on the name the pointer is over (or the one tabbed to) */
+.bzcols span .bzkick { visibility: hidden; }
+.bzcols span:hover .bzkick, .bzcols span .bzkick:focus-visible { visibility: visible; }
+/* the player's next game, when it is in the room they're in */
+.bzhere { color: var(--ok); font-size: 13px; font-weight: 600; white-space: nowrap; }
