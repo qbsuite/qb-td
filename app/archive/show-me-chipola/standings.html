@@ -1,0 +1,844 @@
+<HTML>
+<HEAD>
+<title>
+Team Standings
+</title>
+</HEAD>
+<BODY>
+<table border=0  width=100%>
+<tr>
+<td    ><a HREF=standings.html>Standings</a></td>
+<td    ><a HREF=individuals.html>Individuals</a></td>
+<td    ><a HREF=games.html>Scoreboard</a></td>
+<td    ><a HREF=teamdetail.html>Team Detail</a></td>
+<td    ><a HREF=playerdetail.html>Player Detail</a></td>
+<td    ><a HREF=rounds.html>Round Report</a></td>
+</tr>
+</table>
+<h1 id=#top>
+Team Standings
+</h1>
+<style>
+HTML{
+font-family: Roboto, sans-serif;
+}
+table{
+font-size: 11pt;
+border-spacing: 0;
+border-collapse: collapse;
+}
+td{
+padding: 5px;
+}
+tr:nth-child(even){
+background-color: #f2f2f2;
+}
+.headerAndDivider{
+display: flex;
+flex-direction: row;
+margin: 18px 0;
+}
+.scoreboardRoundHeader{
+width: 71%;
+position: sticky;
+top: 0;
+background-color: white;
+padding-bottom: 10px;
+margin-bottom: -10px;
+}
+.boxScoreAnchor{
+padding-top: 30px;
+}
+.boxScoreTitle{
+width: 71%;
+}
+.inlineDivider{
+flex-grow: 1;
+height: 1px;
+background-color: #9f9f9f;
+align-self: center;
+}
+ul{
+margin: 0;
+}
+.smallText{
+font-size: 10pt;
+}
+.headerAndDivider h2{
+margin: 0;
+}
+.boxScoreTable{
+display: flex;
+gap: 15px;
+align-items: flex-start;
+}
+.pseudoTFoot{
+border-top: 1px solid #909090;
+background-color: #ffffff !important;
+}
+.floatingTOC{
+top: 150px;
+right: 35px;
+position: fixed;
+padding-right: 5px;
+background-color: #cccccc;
+box-shadow: 4px 4px 7px #999999;
+line-height: 1.5;
+z-index: 99;
+}
+.floatingTOC ul{
+list-style-type: none;
+padding-inline-start: 20px;
+}
+@media screen and (min-width: 800px) {
+.fwBelow800px{
+width: 60%;
+}
+}
+@media screen and (min-width: 1000px) {
+.fwBelow1000px{
+width: 80%;
+}
+}
+</style>
+<div style="font-size: 11pt; text-size-adjust: none;">
+<span>
+SHOW-ME Chipola
+</span>
+
+<div class="headerAndDivider">
+<h2>
+Playoffs&nbsp;
+</h2>
+<div class="inlineDivider">
+
+</div>
+</div>
+<h3>
+Championship
+</h3>
+<table  class=fwBelow1000px >
+<tr>
+<td    width="3%"><b>
+Rank
+</b></td>
+<td    width="25%"><b>
+Team
+</b></td>
+<td align="right"   width="4%"><b>
+W
+</b></td>
+<td align="right"   width="3%"><b>
+L
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Win percentage">
+Pct
+</abbr>
+</b></td>
+<td align="right"   width="8%"><b>
+<abbr title="Points scored in regulation per 20 regulation tossups heard">
+PP20TUH
+</abbr>
+</b></td>
+<td align="right"   width="5%"><b>
+15
+</b></td>
+<td align="right"   width="5%"><b>
+10
+</b></td>
+<td align="right"   width="5%"><b>
+-5
+</b></td>
+<td align="right"   width="6%"><b>
+<abbr title="Tossups heard in regulation">
+TUH
+</abbr>
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Points per bonus">
+PPB
+</abbr>
+</b></td>
+</tr>
+<tr>
+<td    >1</td>
+<td    ><a HREF=teamdetail.html#Chipola>Chipola</a></td>
+<td align="right"   >5</td>
+<td align="right"   >0</td>
+<td align="right"   >1.000</td>
+<td align="right"   >462.0</td>
+<td align="right"   >38</td>
+<td align="right"   >30</td>
+<td align="right"   >4</td>
+<td align="right"   >100</td>
+<td align="right"   >21.47</td>
+</tr>
+<tr>
+<td    >2</td>
+<td    ><a HREF=teamdetail.html#CottondaleA>Cottondale A</a></td>
+<td align="right"   >4</td>
+<td align="right"   >1</td>
+<td align="right"   >0.800</td>
+<td align="right"   >359.0</td>
+<td align="right"   >27</td>
+<td align="right"   >31</td>
+<td align="right"   >10</td>
+<td align="right"   >100</td>
+<td align="right"   >19.48</td>
+</tr>
+<tr>
+<td    >3</td>
+<td    ><a HREF=teamdetail.html#Valencia>Valencia</a></td>
+<td align="right"   >3</td>
+<td align="right"   >2</td>
+<td align="right"   >0.600</td>
+<td align="right"   >308.0</td>
+<td align="right"   >23</td>
+<td align="right"   >30</td>
+<td align="right"   >15</td>
+<td align="right"   >100</td>
+<td align="right"   >18.30</td>
+</tr>
+<tr>
+<td    >4</td>
+<td    ><a HREF=teamdetail.html#TallahasseeState>Tallahassee State</a></td>
+<td align="right"   >2</td>
+<td align="right"   >3</td>
+<td align="right"   >0.400</td>
+<td align="right"   >299.0</td>
+<td align="right"   >14</td>
+<td align="right"   >39</td>
+<td align="right"   >6</td>
+<td align="right"   >100</td>
+<td align="right"   >17.36</td>
+</tr>
+<tr>
+<td    >5</td>
+<td    ><a HREF=teamdetail.html#CFMagni>CF-Magni</a></td>
+<td align="right"   >1</td>
+<td align="right"   >4</td>
+<td align="right"   >0.200</td>
+<td align="right"   >176.0</td>
+<td align="right"   >14</td>
+<td align="right"   >20</td>
+<td align="right"   >6</td>
+<td align="right"   >100</td>
+<td align="right"   >14.71</td>
+</tr>
+<tr>
+<td    >6</td>
+<td    ><a HREF=teamdetail.html#SantaFeApples>Santa Fe-Apples</a></td>
+<td align="right"   >0</td>
+<td align="right"   >5</td>
+<td align="right"   >0.000</td>
+<td align="right"   >135.0</td>
+<td align="right"   >6</td>
+<td align="right"   >21</td>
+<td align="right"   >7</td>
+<td align="right"   >100</td>
+<td align="right"   >15.19</td>
+</tr>
+</table>
+
+<h3>
+Consolation
+</h3>
+<table  class=fwBelow1000px >
+<tr>
+<td    width="3%"><b>
+Rank
+</b></td>
+<td    width="25%"><b>
+Team
+</b></td>
+<td align="right"   width="4%"><b>
+W
+</b></td>
+<td align="right"   width="3%"><b>
+L
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Win percentage">
+Pct
+</abbr>
+</b></td>
+<td align="right"   width="8%"><b>
+<abbr title="Points scored in regulation per 20 regulation tossups heard">
+PP20TUH
+</abbr>
+</b></td>
+<td align="right"   width="5%"><b>
+15
+</b></td>
+<td align="right"   width="5%"><b>
+10
+</b></td>
+<td align="right"   width="5%"><b>
+-5
+</b></td>
+<td align="right"   width="6%"><b>
+<abbr title="Tossups heard in regulation">
+TUH
+</abbr>
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Points per bonus">
+PPB
+</abbr>
+</b></td>
+</tr>
+<tr>
+<td    >1</td>
+<td    ><a HREF=teamdetail.html#CFModi>CF-Modi</a></td>
+<td align="right"   >5</td>
+<td align="right"   >0</td>
+<td align="right"   >1.000</td>
+<td align="right"   >357.5</td>
+<td align="right"   >12</td>
+<td align="right"   >44</td>
+<td align="right"   >2</td>
+<td align="right"   >80</td>
+<td align="right"   >14.64</td>
+</tr>
+<tr>
+<td    >2</td>
+<td    ><a HREF=teamdetail.html#SantaFeBananas>Santa Fe-Bananas</a></td>
+<td align="right"   >4</td>
+<td align="right"   >1</td>
+<td align="right"   >0.800</td>
+<td align="right"   >207.5</td>
+<td align="right"   >5</td>
+<td align="right"   >31</td>
+<td align="right"   >7</td>
+<td align="right"   >80</td>
+<td align="right"   >13.33</td>
+</tr>
+<tr>
+<td    >3</td>
+<td    ><a HREF=teamdetail.html#BrowardA>Broward-A</a></td>
+<td align="right"   >3</td>
+<td align="right"   >2</td>
+<td align="right"   >0.600</td>
+<td align="right"   >182.5</td>
+<td align="right"   >4</td>
+<td align="right"   >34</td>
+<td align="right"   >10</td>
+<td align="right"   >80</td>
+<td align="right"   >10.00</td>
+</tr>
+<tr>
+<td    >4</td>
+<td    ><a HREF=teamdetail.html#BrowardB>Broward-B</a></td>
+<td align="right"   >2</td>
+<td align="right"   >3</td>
+<td align="right"   >0.400</td>
+<td align="right"   >81.3</td>
+<td align="right"   >0</td>
+<td align="right"   >18</td>
+<td align="right"   >3</td>
+<td align="right"   >80</td>
+<td align="right"   >8.89</td>
+</tr>
+<tr>
+<td    >5</td>
+<td    ><a HREF=teamdetail.html#CottondaleB>Cottondale B</a></td>
+<td align="right"   >1</td>
+<td align="right"   >4</td>
+<td align="right"   >0.200</td>
+<td align="right"   >75.0</td>
+<td align="right"   >0</td>
+<td align="right"   >17</td>
+<td align="right"   >2</td>
+<td align="right"   >80</td>
+<td align="right"   >8.24</td>
+</tr>
+<tr>
+<td    >6</td>
+<td    ><a HREF=teamdetail.html#Bye>Bye</a></td>
+<td align="right"   >0</td>
+<td align="right"   >5</td>
+<td align="right"   >0.000</td>
+<td align="right"   >&mdash;</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >&mdash;</td>
+</tr>
+</table>
+<br/>
+<div class="headerAndDivider">
+<h2>
+Prelims&nbsp;
+</h2>
+<div class="inlineDivider">
+
+</div>
+<span>
+&nbsp;
+</span>
+<a HREF=standings.html#top><span class="smallText">
+&#x2191;Top
+</span></a>
+</div>
+<h3>
+Pool A
+</h3>
+<table   >
+<tr>
+<td    width="3%"><b>
+Rank
+</b></td>
+<td    width="25%"><b>
+Team
+</b></td>
+<td align="right"   width="4%"><b>
+W
+</b></td>
+<td align="right"   width="3%"><b>
+L
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Win percentage">
+Pct
+</abbr>
+</b></td>
+<td align="right"   width="8%"><b>
+<abbr title="Points scored in regulation per 20 regulation tossups heard">
+PP20TUH
+</abbr>
+</b></td>
+<td align="right"   width="5%"><b>
+15
+</b></td>
+<td align="right"   width="5%"><b>
+10
+</b></td>
+<td align="right"   width="5%"><b>
+-5
+</b></td>
+<td align="right"   width="6%"><b>
+<abbr title="Tossups heard in regulation">
+TUH
+</abbr>
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Points per bonus">
+PPB
+</abbr>
+</b></td>
+<td    ><b>
+Advanced To
+</b></td>
+</tr>
+<tr>
+<td    >1</td>
+<td    ><a HREF=teamdetail.html#Chipola>Chipola</a></td>
+<td align="right"   >5</td>
+<td align="right"   >0</td>
+<td align="right"   >1.000</td>
+<td align="right"   >546.3</td>
+<td align="right"   >28</td>
+<td align="right"   >36</td>
+<td align="right"   >5</td>
+<td align="right"   >80</td>
+<td align="right"   >22.34</td>
+<td    >Championship</td>
+</tr>
+<tr>
+<td    >2</td>
+<td    ><a HREF=teamdetail.html#TallahasseeState>Tallahassee State</a></td>
+<td align="right"   >4</td>
+<td align="right"   >1</td>
+<td align="right"   >0.800</td>
+<td align="right"   >375.0</td>
+<td align="right"   >14</td>
+<td align="right"   >37</td>
+<td align="right"   >8</td>
+<td align="right"   >80</td>
+<td align="right"   >18.82</td>
+<td    >Championship</td>
+</tr>
+<tr>
+<td    >3</td>
+<td    ><a HREF=teamdetail.html#SantaFeApples>Santa Fe-Apples</a></td>
+<td align="right"   >3</td>
+<td align="right"   >2</td>
+<td align="right"   >0.600</td>
+<td align="right"   >165.0</td>
+<td align="right"   >6</td>
+<td align="right"   >22</td>
+<td align="right"   >6</td>
+<td align="right"   >80</td>
+<td align="right"   >13.57</td>
+<td    >Championship</td>
+</tr>
+<tr>
+<td    >4</td>
+<td    ><a HREF=teamdetail.html#SantaFeBananas>Santa Fe-Bananas</a></td>
+<td align="right"   >2</td>
+<td align="right"   >3</td>
+<td align="right"   >0.400</td>
+<td align="right"   >118.8</td>
+<td align="right"   >3</td>
+<td align="right"   >20</td>
+<td align="right"   >8</td>
+<td align="right"   >80</td>
+<td align="right"   >11.74</td>
+<td    >Consolation</td>
+</tr>
+<tr>
+<td    >5</td>
+<td    ><a HREF=teamdetail.html#CottondaleB>Cottondale B</a></td>
+<td align="right"   >1</td>
+<td align="right"   >4</td>
+<td align="right"   >0.200</td>
+<td align="right"   >60.0</td>
+<td align="right"   >1</td>
+<td align="right"   >12</td>
+<td align="right"   >5</td>
+<td align="right"   >80</td>
+<td align="right"   >10.00</td>
+<td    >Consolation</td>
+</tr>
+<tr>
+<td    >6</td>
+<td    ><a HREF=teamdetail.html#Bye>Bye</a></td>
+<td align="right"   >0</td>
+<td align="right"   >5</td>
+<td align="right"   >0.000</td>
+<td align="right"   >&mdash;</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >&mdash;</td>
+<td    >Consolation</td>
+</tr>
+</table>
+
+<h3>
+Pool B
+</h3>
+<table   >
+<tr>
+<td    width="3%"><b>
+Rank
+</b></td>
+<td    width="25%"><b>
+Team
+</b></td>
+<td align="right"   width="4%"><b>
+W
+</b></td>
+<td align="right"   width="3%"><b>
+L
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Win percentage">
+Pct
+</abbr>
+</b></td>
+<td align="right"   width="8%"><b>
+<abbr title="Points scored in regulation per 20 regulation tossups heard">
+PP20TUH
+</abbr>
+</b></td>
+<td align="right"   width="5%"><b>
+15
+</b></td>
+<td align="right"   width="5%"><b>
+10
+</b></td>
+<td align="right"   width="5%"><b>
+-5
+</b></td>
+<td align="right"   width="6%"><b>
+<abbr title="Tossups heard in regulation">
+TUH
+</abbr>
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Points per bonus">
+PPB
+</abbr>
+</b></td>
+<td    ><b>
+Advanced To
+</b></td>
+</tr>
+<tr>
+<td    >1</td>
+<td    ><a HREF=teamdetail.html#CottondaleA>Cottondale A</a></td>
+<td align="right"   >5</td>
+<td align="right"   >0</td>
+<td align="right"   >1.000</td>
+<td align="right"   >426.0</td>
+<td align="right"   >29</td>
+<td align="right"   >41</td>
+<td align="right"   >9</td>
+<td align="right"   >100</td>
+<td align="right"   >19.00</td>
+<td    >Championship</td>
+</tr>
+<tr>
+<td    >2</td>
+<td    ><a HREF=teamdetail.html#Valencia>Valencia</a></td>
+<td align="right"   >4</td>
+<td align="right"   >1</td>
+<td align="right"   >0.800</td>
+<td align="right"   >394.0</td>
+<td align="right"   >26</td>
+<td align="right"   >38</td>
+<td align="right"   >16</td>
+<td align="right"   >100</td>
+<td align="right"   >20.00</td>
+<td    >Championship</td>
+</tr>
+<tr>
+<td    >3</td>
+<td    ><a HREF=teamdetail.html#CFMagni>CF-Magni</a></td>
+<td align="right"   >3</td>
+<td align="right"   >2</td>
+<td align="right"   >0.600</td>
+<td align="right"   >205.0</td>
+<td align="right"   >8</td>
+<td align="right"   >33</td>
+<td align="right"   >13</td>
+<td align="right"   >100</td>
+<td align="right"   >15.61</td>
+<td    >Championship</td>
+</tr>
+<tr>
+<td    >4</td>
+<td    ><a HREF=teamdetail.html#CFModi>CF-Modi</a></td>
+<td align="right"   >2</td>
+<td align="right"   >3</td>
+<td align="right"   >0.400</td>
+<td align="right"   >228.0</td>
+<td align="right"   >7</td>
+<td align="right"   >40</td>
+<td align="right"   >5</td>
+<td align="right"   >100</td>
+<td align="right"   >14.04</td>
+<td    >Consolation</td>
+</tr>
+<tr>
+<td    >5</td>
+<td    ><a HREF=teamdetail.html#BrowardA>Broward-A</a></td>
+<td align="right"   >1</td>
+<td align="right"   >4</td>
+<td align="right"   >0.200</td>
+<td align="right"   >144.0</td>
+<td align="right"   >4</td>
+<td align="right"   >30</td>
+<td align="right"   >10</td>
+<td align="right"   >100</td>
+<td align="right"   >12.06</td>
+<td    >Consolation</td>
+</tr>
+<tr>
+<td    >6</td>
+<td    ><a HREF=teamdetail.html#BrowardB>Broward-B</a></td>
+<td align="right"   >0</td>
+<td align="right"   >5</td>
+<td align="right"   >0.000</td>
+<td align="right"   >42.0</td>
+<td align="right"   >1</td>
+<td align="right"   >14</td>
+<td align="right"   >1</td>
+<td align="right"   >100</td>
+<td align="right"   >4.00</td>
+<td    >Consolation</td>
+</tr>
+</table>
+<br/>
+<div class="headerAndDivider">
+<h2>
+Cumulative&nbsp;
+</h2>
+<div class="inlineDivider">
+
+</div>
+<span>
+&nbsp;
+</span>
+<a HREF=standings.html#top><span class="smallText">
+&#x2191;Top
+</span></a>
+</div>
+<table  class=fwBelow1000px >
+<tr>
+<td    width=""><b>
+Team
+</b></td>
+<td align="right"   width="4%"><b>
+W
+</b></td>
+<td align="right"   width="3%"><b>
+L
+</b></td>
+<td align="right"   width="8%"><b>
+<abbr title="Points scored in regulation per 20 regulation tossups heard">
+PP20TUH
+</abbr>
+</b></td>
+<td align="right"   width="5%"><b>
+15
+</b></td>
+<td align="right"   width="5%"><b>
+10
+</b></td>
+<td align="right"   width="5%"><b>
+-5
+</b></td>
+<td align="right"   width="6%"><b>
+<abbr title="Tossups heard in regulation">
+TUH
+</abbr>
+</b></td>
+<td align="right"   width="7%"><b>
+<abbr title="Points per bonus">
+PPB
+</abbr>
+</b></td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#Chipola>Chipola</a></td>
+<td align="right"   >8</td>
+<td align="right"   >0</td>
+<td align="right"   >495.0</td>
+<td align="right"   >50</td>
+<td align="right"   >52</td>
+<td align="right"   >7</td>
+<td align="right"   >140</td>
+<td align="right"   >21.86</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#CottondaleA>Cottondale A</a></td>
+<td align="right"   >7</td>
+<td align="right"   >1</td>
+<td align="right"   >390.0</td>
+<td align="right"   >47</td>
+<td align="right"   >53</td>
+<td align="right"   >15</td>
+<td align="right"   >160</td>
+<td align="right"   >19.60</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#Valencia>Valencia</a></td>
+<td align="right"   >6</td>
+<td align="right"   >2</td>
+<td align="right"   >362.5</td>
+<td align="right"   >39</td>
+<td align="right"   >59</td>
+<td align="right"   >25</td>
+<td align="right"   >160</td>
+<td align="right"   >18.88</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#TallahasseeState>Tallahassee State</a></td>
+<td align="right"   >5</td>
+<td align="right"   >3</td>
+<td align="right"   >339.3</td>
+<td align="right"   >23</td>
+<td align="right"   >59</td>
+<td align="right"   >11</td>
+<td align="right"   >140</td>
+<td align="right"   >18.17</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#CFMagni>CF-Magni</a></td>
+<td align="right"   >4</td>
+<td align="right"   >4</td>
+<td align="right"   >202.5</td>
+<td align="right"   >18</td>
+<td align="right"   >46</td>
+<td align="right"   >18</td>
+<td align="right"   >160</td>
+<td align="right"   >15.31</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#SantaFeApples>Santa Fe-Apples</a></td>
+<td align="right"   >3</td>
+<td align="right"   >5</td>
+<td align="right"   >160.0</td>
+<td align="right"   >10</td>
+<td align="right"   >37</td>
+<td align="right"   >10</td>
+<td align="right"   >140</td>
+<td align="right"   >13.83</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#CFModi>CF-Modi</a></td>
+<td align="right"   >5</td>
+<td align="right"   >3</td>
+<td align="right"   >258.6</td>
+<td align="right"   >13</td>
+<td align="right"   >62</td>
+<td align="right"   >7</td>
+<td align="right"   >140</td>
+<td align="right"   >13.73</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#SantaFeBananas>Santa Fe-Bananas</a></td>
+<td align="right"   >4</td>
+<td align="right"   >4</td>
+<td align="right"   >158.6</td>
+<td align="right"   >7</td>
+<td align="right"   >43</td>
+<td align="right"   >11</td>
+<td align="right"   >140</td>
+<td align="right"   >12.60</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#BrowardA>Broward-A</a></td>
+<td align="right"   >3</td>
+<td align="right"   >5</td>
+<td align="right"   >155.7</td>
+<td align="right"   >6</td>
+<td align="right"   >47</td>
+<td align="right"   >12</td>
+<td align="right"   >140</td>
+<td align="right"   >11.13</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#CottondaleB>Cottondale B</a></td>
+<td align="right"   >1</td>
+<td align="right"   >7</td>
+<td align="right"   >60.0</td>
+<td align="right"   >1</td>
+<td align="right"   >23</td>
+<td align="right"   >5</td>
+<td align="right"   >140</td>
+<td align="right"   >8.33</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#BrowardB>Broward-B</a></td>
+<td align="right"   >2</td>
+<td align="right"   >6</td>
+<td align="right"   >64.3</td>
+<td align="right"   >1</td>
+<td align="right"   >27</td>
+<td align="right"   >3</td>
+<td align="right"   >140</td>
+<td align="right"   >6.43</td>
+</tr>
+<tr>
+<td    ><a HREF=teamdetail.html#Bye>Bye</a></td>
+<td align="right"   >0</td>
+<td align="right"   >8</td>
+<td align="right"   >&mdash;</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >0</td>
+<td align="right"   >&mdash;</td>
+</tr>
+</table>
+<div class="html-rpt-hide-in-yft-app" style="font-size:x-small; margin-top: 10px">Made with <a HREF=https://github.com/ANadig/YellowFruit/releases target="_blank">YellowFruit</a> &nbsp;&#x1F34C;</div>
+
+</div>
+</BODY>
+</HTML>

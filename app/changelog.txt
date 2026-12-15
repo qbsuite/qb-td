@@ -1,3 +1,8 @@
+Release Notes for 12/15/2026
+
+[ ARCHIVE ]
+- Added SHOW-ME Chipola to the SHOW-ME set.
+
 Release Notes for 12/13/2026
 
 [ BUZZER ]

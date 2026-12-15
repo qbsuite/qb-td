@@ -933,6 +933,125 @@
    ],
    "foreign": []
   },
+  "archive show-me-chipola": {
+   "header": "qb-td\n/\nSHOW-ME Chipola",
+   "tabs": {
+    "schedule": {
+     "first": {
+      "sha256": "ae416e6c72213b85cf116f88",
+      "chars": 18269
+     },
+     "schedview=all": {
+      "sha256": "ae416e6c72213b85cf116f88",
+      "chars": 18269
+     }
+    },
+    "stats": {
+     "first": {
+      "sha256": "2e6a8fe0fbc431ef909af82a",
+      "chars": 712940
+     },
+     "layout=classic": {
+      "sha256": "2e6a8fe0fbc431ef909af82a",
+      "chars": 712940
+     },
+     "layout=new": {
+      "sha256": "073e715465a6993eb633ad54",
+      "chars": 6851
+     },
+     "new/standings": {
+      "sha256": "073e715465a6993eb633ad54",
+      "chars": 6851
+     },
+     "new/individuals": {
+      "sha256": "ff344ea110349e69e937e78b",
+      "chars": 21969
+     },
+     "new/games": {
+      "sha256": "10f9aeaccf2e81eb3aaadf74",
+      "chars": 141506
+     },
+     "new/teams": {
+      "sha256": "cc54236d879151d3da3082a1",
+      "chars": 67697
+     },
+     "new/players": {
+      "sha256": "a1673f8380cbda67361998f1",
+      "chars": 151419
+     },
+     "new/rounds": {
+      "sha256": "d84c5b5f938b288389b8d306",
+      "chars": 4038
+     }
+    },
+    "cats": {
+     "first": {
+      "sha256": "194ce319d0c779587849ec1f",
+      "chars": 12125
+     },
+     "catview=cat": {
+      "sha256": "194ce319d0c779587849ec1f",
+      "chars": 12125
+     },
+     "catview=team": {
+      "sha256": "b7d40c0924c35a98007d45f5",
+      "chars": 4639
+     },
+     "catview=player": {
+      "sha256": "dd8dda8d453a626b3987ae9a",
+      "chars": 5279
+     },
+     "catview=questions": {
+      "sha256": "9fb77fd80dfac3903c0764b8",
+      "chars": 14361
+     }
+    }
+   },
+   "tabsShown": [
+    "schedule",
+    "stats",
+    "cats"
+   ],
+   "tabLinks": [
+    "Buzzpoints ↗ t.html?t=show-me-chipola#buzz"
+   ],
+   "firstTab": null,
+   "errors": "",
+   "statics": [
+    "/archive.html",
+    "/archive/index.json",
+    "/archive/show-me-chipola.js",
+    "/css/pub.css",
+    "/css/td.css",
+    "/engine/buzz.js",
+    "/engine/cats.js",
+    "/engine/deciderphases.js",
+    "/engine/entities.js",
+    "/engine/finals.js",
+    "/engine/qbj.js",
+    "/engine/report.js",
+    "/engine/schedule.js",
+    "/engine/scoresheet.js",
+    "/engine/stats.js",
+    "/engine/yft.js",
+    "/js/api.js",
+    "/js/archive.js",
+    "/js/buzzer_client.js",
+    "/js/buzzkey.js",
+    "/js/buzzview.js",
+    "/js/feedback.js",
+    "/js/icons.js",
+    "/js/live_client.js",
+    "/js/newstats.js",
+    "/js/place.js",
+    "/js/pubview.js",
+    "/js/read_core.js",
+    "/js/reportframe.js",
+    "/js/sheetview.js",
+    "/js/sidebar.js"
+   ],
+   "foreign": []
+  },
   "archive delta-burke-2026": {
    "header": "qb-td\n/\nDelta Burke 2026",
    "tabs": {

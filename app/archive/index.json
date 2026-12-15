@@ -1,6 +1,17 @@
 {
   "tournaments": [
     {
+      "slug": "show-me-chipola",
+      "name": "SHOW-ME Chipola",
+      "date": "2026-12-12",
+      "host": "Chipola",
+      "teams": 12,
+      "rounds": 8,
+      "games": 48,
+      "buzz": "live",
+      "set": "SHOW-ME"
+    },
+    {
       "slug": "delta-burke-2026",
       "name": "Delta Burke 2026",
       "date": "2026-11-21",
