@@ -2462,6 +2462,19 @@ const linkEnc = (v) => encodeURIComponent(v).replace(/[()]/g, (c) => '%' + c.cha
 const PRUNE_AFTER = 7 * 24 * 3600 * 1000;
 const PRUNE_PER_RUN = 8;
 
+// What a cleared upload still gives the TO's downloads once an operator
+// reopens the tournament (README "Reopening a tournament"): its game's
+// public copy, the qbj half without the match notes, as a reader upload
+// ({qbj}) or a .qbj added by hand (the match). A reader upload's game
+// half carried the packet and is gone for good. null for anything else.
+async function clearedUploadBody(env, tid, row) {
+  if (!row || !row.gone || row.error || (row.kind !== 'combined' && row.kind !== 'qbj')) return null;
+  const obj = await env.DATA.get(pubGameKey(tid, row.id));
+  const entry = obj ? await obj.json().catch(() => null) : null;
+  if (!entry || !entry.qbj || typeof entry.qbj !== 'object') return null;
+  return row.kind === 'combined' ? { qbj: entry.qbj } : entry.qbj;
+}
+
 async function pruneUploads(env, now = Date.now()) {
   const closes = `(${closesSql('t.')})`;
   const all = `(${closes} + ${PRUNE_AFTER} <= ?1 AND NOT (s.id IS NOT NULL AND s.created + ${SET_TTL} > ?1))`;
@@ -2762,7 +2775,7 @@ async function getTournament(env, t, ctx) {
   const [buckets, rounds, files, starts, liveProtests, catsHead, rosterHead, sets, setPackets, tbOwn, tbSet] = await Promise.all([
     env.DB.prepare('SELECT id, room_name, secret, secret_enc, created FROM buckets WHERE tournament_id = ?1 ORDER BY id').bind(id).all(),
     env.DB.prepare('SELECT number, packet_name, packet_r2_key FROM rounds WHERE tournament_id = ?1 ORDER BY number').bind(id).all(),
-    env.DB.prepare('SELECT id, bucket_id, round, kind, r2_key, filename, size, error, created, summary FROM files WHERE tournament_id = ?1 ORDER BY created DESC').bind(id).all(),
+    env.DB.prepare('SELECT id, bucket_id, round, kind, r2_key, filename, size, error, created, summary, gone FROM files WHERE tournament_id = ?1 ORDER BY created DESC').bind(id).all(),
     env.DB.prepare('SELECT bucket_id, round, at FROM room_starts WHERE tournament_id = ?1').bind(id).all(),
     env.DB.prepare('SELECT bucket_id, round, game, summary, at FROM live_protests WHERE tournament_id = ?1').bind(id).all(),
     env.DATA.head(`t/${id}/catmap.json`),
@@ -3954,8 +3967,12 @@ async function adminDownload(url, env, t) {
     if (!results.length) return err(env, 403, 'bad key');
   }
   const obj = await env.DATA.get(key);
-  if (!obj) return err(env, 404, 'no such file');
   const dl = url.searchParams.get('dl') || key.split('/').pop();
+  if (!obj) {
+    // only a room upload is ever cleared (pruneUploads)
+    return key.startsWith(`t/${t.id}/bucket/`) ? clearedDownload(env, t, key, dl, url.searchParams.get('part'))
+      : err(env, 404, 'no such file');
+  }
   // parsed=1 on a packet: its questions (the hub's preview), not the file
   if (url.searchParams.get('parsed') === '1' && /^[ts]\/[^/]+\/packet\//.test(key)) {
     return packetQuestionsResponse(env, obj, key, await blobKey(t, key), dl);
@@ -3971,6 +3988,18 @@ async function adminDownload(url, env, t) {
     res.headers.set('Access-Control-Expose-Headers', 'X-Qbtd-Etag');
   }
   return res;
+}
+
+// A game upload the cleanup cleared, from its public copy
+// (clearedUploadBody): its .qbj; its game file is gone.
+async function clearedDownload(env, t, key, dl, part) {
+  const row = await env.DB.prepare(
+    'SELECT id, kind, gone, error FROM files WHERE tournament_id = ?1 AND r2_key = ?2'
+  ).bind(t.id, key).first();
+  const body = await clearedUploadBody(env, t.id, row);
+  if (!body) return err(env, 404, 'no such file');
+  const names = part && t.roster_r2_key ? await rosterNames(env, t.roster_r2_key, await blobKey(t, t.roster_r2_key)) : null;
+  return storedTextResponse(env, JSON.stringify(body), dl, part, names);
 }
 
 // The roster as it leaves qb-td (the Setup Download): without the former
@@ -4039,7 +4068,8 @@ async function adminGames(url, env, t) {
 // read while the one before goes out, so a batch holds two in memory,
 // not ten and their copies. An id that isn't this tournament's game
 // upload, or whose blob is gone or no longer an object, is missing: the
-// hub reads it on its own, and shows why. A read that fails mid-stream
+// hub reads it on its own, and shows why. A cleared one comes as its
+// public copy (clearedUploadBody). A read that fails mid-stream
 // cuts the answer short; the hub then reads that batch one by one.
 const MAX_UPLOADS_BATCH = 10;
 async function adminUploads(url, env, t) {
@@ -4048,7 +4078,7 @@ async function adminUploads(url, env, t) {
   if (!ids.length) return err(env, 400, 'no ids');
   if (ids.length > MAX_UPLOADS_BATCH) return err(env, 400, 'at most ' + MAX_UPLOADS_BATCH + ' ids');
   const { results } = await env.DB.prepare(
-    `SELECT id, kind, r2_key FROM files WHERE tournament_id = ?1 AND error IS NULL AND kind IN ('qbj', 'combined', 'game') AND id IN (${ids.map((_, i) => '?' + (i + 2)).join(',')})`
+    `SELECT id, kind, r2_key, gone, error FROM files WHERE tournament_id = ?1 AND error IS NULL AND kind IN ('qbj', 'combined', 'game') AND id IN (${ids.map((_, i) => '?' + (i + 2)).join(',')})`
   ).bind(t.id, ...ids).all();
   const rows = new Map(results.map((r) => [r.id, r]));
   const enc = new TextEncoder();
@@ -4057,7 +4087,10 @@ async function adminUploads(url, env, t) {
     const row = rows.get(id);
     if (!row || !row.r2_key.startsWith(`t/${t.id}/`)) return null;
     const obj = await env.DATA.get(row.r2_key);
-    if (!obj) return null;
+    if (!obj) {
+      const cleared = await clearedUploadBody(env, t.id, row);
+      return cleared ? [enc.encode(`{"id":${id},"body":${JSON.stringify(cleared)}}`)] : null;
+    }
     const bytes = new Uint8Array(await readBlob(obj, await blobKey(t, row.r2_key)));
     if (row.kind === 'game') return [enc.encode(`{"id":${id},"text":${JSON.stringify(new TextDecoder().decode(bytes))}}`)];
     // the object itself, without a byte-order mark or the whitespace
@@ -4105,9 +4138,14 @@ async function adminUploads(url, env, t) {
 // or the link of the set it mirrors: the game half carries the packet text.
 async function storedFileResponse(env, obj, rawKey, dl, part, names = null) {
   if (part !== 'qbj' && part !== 'game') return blobResponseDec(env, obj, rawKey, dl);
+  return storedTextResponse(env, new TextDecoder().decode(await readBlob(obj, rawKey)), dl, part, names);
+}
+
+// The same for a file's decoded text `raw`; without a part, the text as it is.
+function storedTextResponse(env, raw, dl, part, names = null) {
   // MODAQ's own file for this half, or the hand-added file renamed
   // (engine/exportfile.js storedFileText)
-  const { text, missing } = storedFileText(new TextDecoder().decode(await readBlob(obj, rawKey)), part, names);
+  const { text, missing } = part === 'qbj' || part === 'game' ? storedFileText(raw, part, names) : { text: raw };
   if (missing) return err(env, 404, 'no ' + part + ' half in this file');
   const headers = new Headers(corsHeaders(env));
   headers.set('Content-Type', 'application/json');

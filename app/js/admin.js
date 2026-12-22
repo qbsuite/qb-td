@@ -2746,7 +2746,7 @@ function renderLive(a, t, buckets, rounds, files, settings, missing) {
         <div class="pmeta muted">${esc(f.filename)} &middot; ${esc(f.kind)} &middot; ${fmtBytes(f.size)}
           ${f.error ? ` &middot; <span class="warntext">${esc(f.error)}</span>` : ''} ${protestMarker(f)}</div>
         <div class="pacts">
-          ${f.kind === 'combined' && !f.error && s
+          ${f.kind === 'combined' && !f.error && !f.gone && s
             ? `<button class="linkbtn" data-editfile="${f.id}" title="Reopen this game in MODAQ to correct it">Edit in MODAQ</button>` : ''}
           ${good(f) && s && !isForfeitFile(f)
             ? `<button class="linkbtn ${fixOpen && fixOpen.fid === f.id ? 'on' : ''}" data-fixbuzz="${f.id}">Fix stats</button>` : ''}

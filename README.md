@@ -1825,6 +1825,13 @@ closes at that moment. The Discord board shows it running again, and
 the upload cleanup moves with the close. `closes_at = NULL` puts the
 usual clocks back.
 
+Once the cleanup has cleared the room uploads (`uploads_pruned = 2`, a
+week after the close), reopening still gives the TD every game's .qbj
+and the QBJ bundle: each comes from the game's public copy
+(worker.js clearedUploadBody), without MODAQ's protest notes. The MODAQ
+game files carried the packet and are gone, so the hub offers no game
+download or Edit in MODAQ for those games.
+
 ## Deleting a tournament (operator runbook)
 
 There is deliberately no delete API — nothing reachable from the

@@ -127,6 +127,33 @@ ok('the tournament is marked as done', sql('SELECT uploads_pruned FROM tournamen
 await tick();
 ok('the public page is still unchanged', JSON.stringify(await publicPage()) === JSON.stringify(pubBefore));
 
+/* ---------- reopened after that: the .qbj files come from the public copies ---------- */
+
+sql('UPDATE tournaments SET closes_at = ?, wrapped = 0 WHERE id = ?', Date.now() + DAY, tid);
+const hubFiles = ((await call(A)).body || {}).files || [];
+ok('the reopened hub lists every game, marked cleared', hubFiles.length === 6 && hubFiles.every((f) => f.gone === 1), hubFiles.map((f) => f.gone));
+const { fileDownloads } = await import('../app/engine/exportfile.js');
+const dls = fileDownloads(hubFiles.find((f) => f.id === rows[2].id), ['Gamma', 'Delta']);
+ok('a cleared game offers its .qbj alone', dls.length === 1 && dls[0].label === 'qbj', dls);
+r = await call(`${A}/file?key=${enc(rows[2].r2_key)}&part=qbj&dl=x.qbj`);
+const pubQ = JSON.parse(pubBefore.qbjs[2]);
+ok('its .qbj downloads, the public copy\'s match in MODAQ\'s order',
+  r.status === 200 && JSON.stringify(r.body.match_teams) === JSON.stringify(pubQ.match_teams)
+  && JSON.stringify(r.body.match_questions) === JSON.stringify(pubQ.match_questions)
+  && Object.keys(r.body)[0] === 'tossups_read' && r.body._round === 1, [r.status, r.body && Object.keys(r.body)]);
+ok('without the packet text', !/Question text/.test(r.text));
+r = await call(`${A}/file?key=${enc(rows[2].r2_key)}&part=game`);
+ok('its game file is gone', r.status === 404, r.status);
+r = await call(`${A}/uploads?ids=${rows.map((f) => f.id).join(',')}`);
+ok('the QBJ bundle\'s batch read gets every game as a .qbj-only upload',
+  r.status === 200 && r.body.files.length === 6 && !r.body.missing.length
+  && r.body.files.every((x) => x.body && x.body.qbj && Array.isArray(x.body.qbj.match_teams) && !x.body.game), r.body && r.body.missing);
+r = await call(`${A}/file?key=${enc(`t/${tid}/bucket/0/nothing.json`)}&part=qbj`);
+ok('a key that was never a file is still not found', r.status === 404, r.status);
+sql('UPDATE tournaments SET closes_at = NULL WHERE id = ?', tid);
+r = await call(`${A}/file?key=${enc(rows[2].r2_key)}&part=qbj`);
+ok('closed again, the hub link answers 410', r.status === 410, r.status);
+
 /* ---------- a set's mirror keeps its newest while the set lasts ---------- */
 
 const set = (await call('/api/sets', { method: 'POST', json: { name: 'Prune Set', slug: 'prune-set' } })).body;

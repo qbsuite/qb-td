@@ -8091,7 +8091,7 @@
    "crypto decrypt",
    "d1 all SELECT id, room_name, secret, secret_enc, created FROM buckets WHERE tournament_id = ?1 ORDER BY id",
    "d1 all SELECT number, packet_name, packet_r2_key FROM rounds WHERE tournament_id = ?1 ORDER BY number",
-   "d1 all SELECT id, bucket_id, round, kind, r2_key, filename, size, error, created, summary FROM files WHERE tournament_id = ?1 ORDER BY created DESC",
+   "d1 all SELECT id, bucket_id, round, kind, r2_key, filename, size, error, created, summary, gone FROM files WHERE tournament_id = ?1 ORDER BY created DESC",
    "d1 all SELECT bucket_id, round, at FROM room_starts WHERE tournament_id = ?1",
    "d1 all SELECT bucket_id, round, game, summary, at FROM live_protests WHERE tournament_id = ?1",
    "r2 head t/1/catmap.json",

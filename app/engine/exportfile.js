@@ -76,13 +76,15 @@ export function rosterExportBody(text) {
  * round and `teams` (its summary's two teams, or null without a summary:
  * then after the upload's own name). A .qbj or game file comes down
  * renamed; anything else, or a file with an error, as it was stored.
+ * A reader upload the cleanup cleared (f.gone) has its .qbj alone.
  */
 export function fileDownloads(f, teams) {
   if (f.kind === 'combined' && !f.error) {
     const base = f.filename.replace(/\.qbtd\.json$/i, '');
     const names = teams ? modaqFilenames(f.round, teams) : { qbj: base + '.qbj', game: base + '_Game.json' };
-    return [{ params: `part=qbj&dl=${encodeURIComponent(names.qbj)}`, label: 'qbj' },
-      { params: `part=game&dl=${encodeURIComponent(names.game)}`, label: 'game' }];
+    const qbj = { params: `part=qbj&dl=${encodeURIComponent(names.qbj)}`, label: 'qbj' };
+    if (f.gone) return [qbj];
+    return [qbj, { params: `part=game&dl=${encodeURIComponent(names.game)}`, label: 'game' }];
   }
   const own = (f.kind === 'qbj' || f.kind === 'game') && !f.error ? `part=${f.kind}&` : '';
   return [{ params: `${own}dl=${encodeURIComponent(f.filename)}`, label: 'Download' }];
