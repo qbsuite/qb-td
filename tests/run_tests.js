@@ -7911,6 +7911,8 @@ test('modaqfile: a reader upload hands back MODAQ\'s own export texts unchanged;
   assert.equal(out.game, gameText, 'the game alone, as MODAQ writes it');
   // MODAQ's file names: team names joined by "_", spaces kept
   assert.deepEqual(modaqFilenames(3, ['A B', 'C']), { qbj: 'Round_3_A B_C.qbj', game: 'Round_3_A B_C_Game.json' });
+  // a slash or backslash would make a folder in the QBJ bundle
+  assert.deepEqual(modaqFilenames(2, ['A\\B', 'C/D: "E"?']), { qbj: 'Round_2_A_B_C_D_ _E__.qbj', game: 'Round_2_A_B_C_D_ _E___Game.json' });
 });
 
 test('modaqfile: a roster rename reaches MODAQ\'s own QBJ and game file, everywhere they name the team or player', () => {

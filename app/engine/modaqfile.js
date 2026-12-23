@@ -3,7 +3,8 @@
 // MODAQ's Backup to JSON dialog (ExportToJsonDialog) writes a game as
 //   Round_<n>_<team>_<team>.qbj       QBJ.toQBJString(game, packet, n)
 //   Round_<n>_<team>_<team>_Game.json JSON.stringify(game, null, 2)
-// (team names joined by "_" as they are, spaces kept). The reader saves
+// (team names joined by "_" as they are, spaces kept; modaqFilenames
+// turns a character no file name can hold into "_"). The reader saves
 // those two texts with each upload (read_main.js, `modaq`), and the hub
 // and the Worker hand them back unchanged, so a TD's download is MODAQ's
 // own file. An upload from before the reader saved them is rebuilt as
@@ -19,9 +20,13 @@ import { renameMatch, withRound } from './qbj.js';
 // The order MODAQ's toQBJ writes a match's keys in
 const QBJ_KEYS = ['tossups_read', 'match_teams', 'match_questions', 'notes', '_round', 'packets'];
 
-/** MODAQ's file names for a game: {qbj, game}. */
+/** MODAQ's file names for a game: {qbj, game}. A character no file name
+    can hold (a slash or backslash, which a zip reads as a folder, or
+    Windows' : * ? " < > |) becomes "_", as the browser saving MODAQ's
+    own download makes it. */
 export function modaqFilenames(round, teamNames) {
-  const base = `Round_${round}_${(teamNames || []).join('_')}`;
+  const safe = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_');
+  const base = `Round_${round}_${(teamNames || []).map(safe).join('_')}`;
   return { qbj: base + '.qbj', game: base + '_Game.json' };
 }
 

@@ -1,3 +1,8 @@
+Release Notes for 12/23/2026
+
+[ EXPORTS ]
+- Fixed slashes in team names making extra folders in the QBJ bundle.
+
 Release Notes for 12/22/2026
 
 [ HUB ]

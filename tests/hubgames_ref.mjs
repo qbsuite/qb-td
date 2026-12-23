@@ -38,8 +38,8 @@
 // newest only, where the zip had both), a reader's game fixed by hand
 // (the fix only), a reader upload without its game half (its .qbj, as its
 // own download), a game file added by hand under the counted game's name
-// (the reader's wins), a '/' in a team name (a folder), and game files
-// that can't be read (left out).
+// (the reader's wins), a '/' in a team name ("_" in the file name, not
+// a folder), and game files that can't be read (left out).
 // Run: node tests/hubgames_ref.mjs (part of npm test; Node 22.5+).
 
 import assert from 'node:assert/strict';
@@ -478,7 +478,7 @@ await test('stand-in: no options, no roster, and a roster that fails', async () 
   assert.equal(failed.runs[0].out.errors[0], 'Roster: request failed (500)');
 });
 
-await test('the QBJ bundle: the games the standings count, a game half missing, a name taken twice, a folder in a name, reads that fail', async () => {
+await test('the QBJ bundle: the games the standings count, a game half missing, a name taken twice, a slash in a team name, reads that fail', async () => {
   // newest first, as the hub lists uploads
   const zstore = new Map();
   const zfiles = [];
@@ -528,7 +528,7 @@ await test('the QBJ bundle: the games the standings count, a game half missing, 
   assert.deepEqual(names, [
     // the reader uploads the standings count, in upload order
     'round-1/Round_1_Gamma_Beta.qbj', 'round-1/Round_1_Gamma_Beta_Game.json',
-    'round-2/Round_2_A/B Club_Beta.qbj', 'round-2/Round_2_A/B Club_Beta_Game.json',
+    'round-2/Round_2_A_B Club_Beta.qbj', 'round-2/Round_2_A_B Club_Beta_Game.json',
     'round-4/Round_4_Beta_Alpha Prime.qbj',
     'round-6/Round_6_Alpha Prime_Beta.qbj', 'round-6/Round_6_Alpha Prime_Beta_Game.json',
     'round-7/Round_7_Gamma_Beta.qbj',
